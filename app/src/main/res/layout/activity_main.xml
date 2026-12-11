@@ -679,13 +679,14 @@
                 </LinearLayout>
             </ScrollView>
 
-            <!-- TAB 5: TSHARE (NEARBY FILE SHARING) -->
+            <!-- TAB 5: TSHARE HOME (MATCHES SCREENSHOT LAYOUT) -->
             <ScrollView
                 android:id="@+id/layoutShareTab"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:padding="12dp"
+                android:paddingHorizontal="12dp"
+                android:paddingTop="8dp"
                 android:paddingBottom="96dp"
                 android:visibility="gone">
 
@@ -694,90 +695,192 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
-                    <!-- Transport Selector Card -->
+                    <!-- 1. STATUS CARD -->
                     <androidx.cardview.widget.CardView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="12dp"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
+                        android:layout_marginBottom="14dp"
+                        app:cardBackgroundColor="#211936"
                         app:cardCornerRadius="16dp"
-                        app:cardElevation="2dp">
+                        app:cardElevation="4dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
                             android:padding="16dp">
 
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="TShare Nearby Transfer"
-                                android:textColor="#8A2BE2"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tvShareStatus"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:text="Mode: LAN / Wi-Fi • Receiver Idle"
-                                android:textColor="#CCCCCC"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/tvShareEndpoint"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:text="Local Address: 127.0.0.1:8889"
-                                android:textColor="#4A90E2"
-                                android:textSize="13sp"
-                                android:textStyle="bold" />
-
                             <LinearLayout
-                                android:layout_width="match_parent"
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="12dp"
-                                android:orientation="horizontal">
+                                android:layout_weight="1"
+                                android:orientation="vertical">
 
-                                <Button
-                                    android:id="@+id/btnShareModeLan"
-                                    android:layout_width="0dp"
+                                <TextView
+                                    android:id="@+id/tvShareStatus"
+                                    android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="LAN"
-                                    android:textSize="12sp" />
+                                    android:text="Status: Disconnected"
+                                    android:textColor="#E6E0F5"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold" />
 
-                                <Button
-                                    android:id="@+id/btnShareModeHotspot"
-                                    android:layout_width="0dp"
+                                <TextView
+                                    android:id="@+id/tvShareEndpoint"
+                                    android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="6dp"
-                                    android:layout_weight="1"
-                                    android:text="Hotspot"
-                                    android:textSize="12sp" />
+                                    android:layout_marginTop="8dp"
+                                    android:text="Your IP: 192.168.1.38"
+                                    android:textColor="#5972F6"
+                                    android:textSize="15sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
 
-                                <Button
-                                    android:id="@+id/btnShareModeBt"
-                                    android:layout_width="0dp"
+                            <ImageView
+                                android:id="@+id/btnShareRefreshIp"
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:clickable="true"
+                                android:contentDescription="Refresh IP and Status"
+                                android:focusable="true"
+                                android:padding="6dp"
+                                android:src="@android:drawable/ic_popup_sync"
+                                app:tint="#8937E8" />
+                        </LinearLayout>
+                    </androidx.cardview.widget.CardView>
+
+                    <!-- 2. QUICK ACTIONS CARD (SEND / RECEIVE / FILES) -->
+                    <androidx.cardview.widget.CardView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="14dp"
+                        app:cardBackgroundColor="#211936"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="4dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="18dp">
+
+                            <!-- Send -->
+                            <LinearLayout
+                                android:id="@+id/btnShareQuickSend"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center"
+                                android:orientation="vertical">
+
+                                <FrameLayout
+                                    android:layout_width="60dp"
+                                    android:layout_height="60dp"
+                                    android:background="@drawable/bg_circle_purple">
+
+                                    <ImageView
+                                        android:layout_width="26dp"
+                                        android:layout_height="26dp"
+                                        android:layout_gravity="center"
+                                        android:src="@drawable/ic_share_send" />
+                                </FrameLayout>
+
+                                <TextView
+                                    android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="6dp"
-                                    android:layout_weight="1"
-                                    android:text="Bluetooth"
-                                    android:textSize="12sp" />
+                                    android:layout_marginTop="10dp"
+                                    android:text="Send"
+                                    android:textColor="#E6E0F5"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <!-- Receive -->
+                            <LinearLayout
+                                android:id="@+id/btnShareQuickReceive"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center"
+                                android:orientation="vertical">
+
+                                <FrameLayout
+                                    android:id="@+id/circleShareReceive"
+                                    android:layout_width="60dp"
+                                    android:layout_height="60dp"
+                                    android:background="@drawable/bg_circle_purple">
+
+                                    <ImageView
+                                        android:layout_width="26dp"
+                                        android:layout_height="26dp"
+                                        android:layout_gravity="center"
+                                        android:src="@drawable/ic_share_receive" />
+                                </FrameLayout>
+
+                                <TextView
+                                    android:id="@+id/tvShareReceiveLabel"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="10dp"
+                                    android:text="Receive"
+                                    android:textColor="#E6E0F5"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <!-- Files -->
+                            <LinearLayout
+                                android:id="@+id/btnShareQuickFiles"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center"
+                                android:orientation="vertical">
+
+                                <FrameLayout
+                                    android:layout_width="60dp"
+                                    android:layout_height="60dp"
+                                    android:background="@drawable/bg_circle_purple">
+
+                                    <ImageView
+                                        android:layout_width="26dp"
+                                        android:layout_height="26dp"
+                                        android:layout_gravity="center"
+                                        android:src="@drawable/ic_share_files" />
+                                </FrameLayout>
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="10dp"
+                                    android:text="Files"
+                                    android:textColor="#E6E0F5"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold" />
                             </LinearLayout>
                         </LinearLayout>
                     </androidx.cardview.widget.CardView>
 
-                    <!-- Receiver / Hotspot / Discovery Card -->
+                    <!-- 3. SCANNER CARD (3-TILE GRID) -->
                     <androidx.cardview.widget.CardView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="12dp"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                        app:cardCornerRadius="16dp">
+                        android:layout_marginBottom="14dp"
+                        app:cardBackgroundColor="#211936"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="4dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -785,97 +888,226 @@
                             android:orientation="vertical"
                             android:padding="16dp">
 
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Receive &amp; Nearby Discovery"
-                                android:textColor="#FFFFFF"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
-
+                            <!-- Collapsible Header -->
                             <LinearLayout
+                                android:id="@+id/headerExpandShareScanner"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="10dp"
-                                android:orientation="horizontal">
-
-                                <Button
-                                    android:id="@+id/btnShareStartReceiver"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="Start Receiver" />
-
-                                <Button
-                                    android:id="@+id/btnShareScanPeers"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:layout_weight="1"
-                                    android:text="Scan Nearby" />
-                            </LinearLayout>
-
-                            <Button
-                                android:id="@+id/btnShareHotspotToggle"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
-                                android:text="Create AP Hotspot"
-                                android:visibility="gone" />
-
-                            <TextView
-                                android:id="@+id/tvHotspotCredentials"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
-                                android:background="#26283E"
-                                android:padding="10dp"
-                                android:textColor="#FFFFFF"
-                                android:textSize="12sp"
-                                android:visibility="gone" />
-
-                            <LinearLayout
-                                android:id="@+id/layoutShareManualIp"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="10dp"
+                                android:clickable="true"
+                                android:focusable="true"
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal">
 
-                                <EditText
-                                    android:id="@+id/etShareTargetIp"
+                                <TextView
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:hint="Receiver IP (e.g. 192.168.43.1)"
-                                    android:inputType="text"
-                                    android:textColor="#FFFFFF"
-                                    android:textColorHint="#888888" />
+                                    android:text="Scanner"
+                                    android:textColor="#EDE8FA"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold" />
 
-                                <Button
-                                    android:id="@+id/btnShareUseIp"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:text="Set Peer" />
+                                <ImageView
+                                    android:id="@+id/arrowShareScanner"
+                                    android:layout_width="24dp"
+                                    android:layout_height="24dp"
+                                    android:padding="4dp"
+                                    android:src="@android:drawable/arrow_down_float"
+                                    app:tint="#D6CFE8" />
                             </LinearLayout>
 
+                            <!-- Collapsible Body -->
                             <LinearLayout
-                                android:id="@+id/containerSharePeers"
+                                android:id="@+id/containerShareScannerBody"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
-                                android:orientation="vertical" />
+                                android:layout_marginTop="14dp"
+                                android:orientation="vertical">
+
+                                <!-- 3 Equal Scanner Tiles -->
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:orientation="horizontal">
+
+                                    <LinearLayout
+                                        android:id="@+id/btnScanLanTile"
+                                        android:layout_width="0dp"
+                                        android:layout_height="112dp"
+                                        android:layout_weight="1"
+                                        android:background="@drawable/bg_scanner_tile"
+                                        android:clickable="true"
+                                        android:focusable="true"
+                                        android:gravity="center"
+                                        android:orientation="vertical"
+                                        android:padding="8dp">
+
+                                        <ImageView
+                                            android:layout_width="26dp"
+                                            android:layout_height="26dp"
+                                            android:src="@drawable/ic_scan_lan" />
+
+                                        <TextView
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginTop="10dp"
+                                            android:gravity="center"
+                                            android:text="Scan Local\nNetwork"
+                                            android:textColor="#EDE8FA"
+                                            android:textSize="12sp"
+                                            android:textStyle="bold" />
+                                    </LinearLayout>
+
+                                    <LinearLayout
+                                        android:id="@+id/btnScanHotspotTile"
+                                        android:layout_width="0dp"
+                                        android:layout_height="112dp"
+                                        android:layout_marginStart="10dp"
+                                        android:layout_weight="1"
+                                        android:background="@drawable/bg_scanner_tile"
+                                        android:clickable="true"
+                                        android:focusable="true"
+                                        android:gravity="center"
+                                        android:orientation="vertical"
+                                        android:padding="8dp">
+
+                                        <ImageView
+                                            android:layout_width="26dp"
+                                            android:layout_height="26dp"
+                                            android:src="@drawable/ic_scan_hotspot" />
+
+                                        <TextView
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginTop="10dp"
+                                            android:gravity="center"
+                                            android:text="Scan AP\nHotspot"
+                                            android:textColor="#EDE8FA"
+                                            android:textSize="12sp"
+                                            android:textStyle="bold" />
+                                    </LinearLayout>
+
+                                    <LinearLayout
+                                        android:id="@+id/btnScanBtTile"
+                                        android:layout_width="0dp"
+                                        android:layout_height="112dp"
+                                        android:layout_marginStart="10dp"
+                                        android:layout_weight="1"
+                                        android:background="@drawable/bg_scanner_tile"
+                                        android:clickable="true"
+                                        android:focusable="true"
+                                        android:gravity="center"
+                                        android:orientation="vertical"
+                                        android:padding="8dp">
+
+                                        <ImageView
+                                            android:layout_width="26dp"
+                                            android:layout_height="26dp"
+                                            android:src="@drawable/ic_scan_bluetooth" />
+
+                                        <TextView
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginTop="10dp"
+                                            android:gravity="center"
+                                            android:text="Scan\nBluetooth"
+                                            android:textColor="#EDE8FA"
+                                            android:textSize="12sp"
+                                            android:textStyle="bold" />
+                                    </LinearLayout>
+                                </LinearLayout>
+
+                                <!-- Optional Hotspot Credentials / Action (shown in Hotspot mode) -->
+                                <Button
+                                    android:id="@+id/btnShareHotspotToggle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="12dp"
+                                    android:background="@drawable/bg_pill_purple"
+                                    android:text="Create AP Hotspot"
+                                    android:textAllCaps="false"
+                                    android:textColor="#FFFFFF"
+                                    android:visibility="gone" />
+
+                                <TextView
+                                    android:id="@+id/tvHotspotCredentials"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="8dp"
+                                    android:background="#171128"
+                                    android:padding="10dp"
+                                    android:textColor="#EDE8FA"
+                                    android:textSize="12sp"
+                                    android:visibility="gone" />
+
+                                <!-- Active Transfer Progress & Selected File (shown only when active) -->
+                                <LinearLayout
+                                    android:id="@+id/layoutShareTransferBox"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="10dp"
+                                    android:background="#171128"
+                                    android:orientation="vertical"
+                                    android:padding="10dp"
+                                    android:visibility="gone">
+
+                                    <TextView
+                                        android:id="@+id/tvShareSelectedFile"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:text="No file selected"
+                                        android:textColor="#E6E0F5"
+                                        android:textSize="12sp" />
+
+                                    <TextView
+                                        android:id="@+id/tvShareTargetPeer"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="2dp"
+                                        android:text="Target: Not selected"
+                                        android:textColor="#5972F6"
+                                        android:textSize="12sp" />
+
+                                    <ProgressBar
+                                        android:id="@+id/progressShareTransfer"
+                                        style="?android:attr/progressBarStyleHorizontal"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="6dp"
+                                        android:max="100"
+                                        android:progress="0"
+                                        android:visibility="gone" />
+
+                                    <Button
+                                        android:id="@+id/btnShareSendFile"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="40dp"
+                                        android:layout_marginTop="8dp"
+                                        android:background="@drawable/bg_pill_purple"
+                                        android:text="Send Selected File Now"
+                                        android:textAllCaps="false"
+                                        android:textColor="#FFFFFF"
+                                        android:textSize="13sp" />
+                                </LinearLayout>
+
+                                <!-- Discovered Nearby Peers -->
+                                <LinearLayout
+                                    android:id="@+id/containerSharePeers"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="8dp"
+                                    android:orientation="vertical" />
+                            </LinearLayout>
                         </LinearLayout>
                     </androidx.cardview.widget.CardView>
 
-                    <!-- Send File Card -->
+                    <!-- 4. TARGET HOST IP CARD -->
                     <androidx.cardview.widget.CardView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="12dp"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                        app:cardCornerRadius="16dp">
+                        app:cardBackgroundColor="#211936"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="4dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -883,93 +1115,29 @@
                             android:orientation="vertical"
                             android:padding="16dp">
 
-                            <TextView
-                                android:layout_width="wrap_content"
+                            <EditText
+                                android:id="@+id/etShareTargetIp"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="Send File"
+                                android:backgroundTint="#5A5270"
+                                android:hint="Target Host IP Address"
+                                android:inputType="text"
+                                android:paddingBottom="12dp"
+                                android:textColor="#F3EFFC"
+                                android:textColorHint="#8C83A6"
+                                android:textSize="16sp" />
+
+                            <Button
+                                android:id="@+id/btnShareUseIp"
+                                android:layout_width="match_parent"
+                                android:layout_height="48dp"
+                                android:layout_marginTop="12dp"
+                                android:background="@drawable/bg_pill_purple"
+                                android:text="Connect IP"
+                                android:textAllCaps="false"
                                 android:textColor="#FFFFFF"
                                 android:textSize="15sp"
                                 android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tvShareSelectedFile"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp"
-                                android:text="No file selected"
-                                android:textColor="#CCCCCC"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:id="@+id/tvShareTargetPeer"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:text="Target: Not selected"
-                                android:textColor="#4A90E2"
-                                android:textSize="13sp" />
-
-                            <ProgressBar
-                                android:id="@+id/progressShareTransfer"
-                                style="?android:attr/progressBarStyleHorizontal"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
-                                android:max="100"
-                                android:progress="0"
-                                android:visibility="gone" />
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="10dp"
-                                android:orientation="horizontal">
-
-                                <Button
-                                    android:id="@+id/btnSharePickFile"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="Choose File" />
-
-                                <Button
-                                    android:id="@+id/btnShareSendFile"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:layout_weight="1"
-                                    android:text="Send Now" />
-                            </LinearLayout>
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-
-                    <!-- Transfer History Card -->
-                    <androidx.cardview.widget.CardView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                        app:cardCornerRadius="16dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="16dp">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Recent Transfers (Saved to Downloads/TShare)"
-                                android:textColor="#FFFFFF"
-                                android:textSize="14sp"
-                                android:textStyle="bold" />
-
-                            <LinearLayout
-                                android:id="@+id/containerShareHistory"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
-                                android:orientation="vertical" />
                         </LinearLayout>
                     </androidx.cardview.widget.CardView>
                 </LinearLayout>

@@ -159,23 +159,28 @@ class MainActivity : AppCompatActivity() {
     // TShare Tab
     private lateinit var tvShareStatus: TextView
     private lateinit var tvShareEndpoint: TextView
-    private lateinit var btnShareModeLan: Button
-    private lateinit var btnShareModeHotspot: Button
-    private lateinit var btnShareModeBt: Button
-    private lateinit var btnShareStartReceiver: Button
-    private lateinit var btnShareScanPeers: Button
+    private lateinit var btnShareRefreshIp: ImageView
+    private lateinit var btnShareQuickSend: View
+    private lateinit var btnShareQuickReceive: View
+    private lateinit var tvShareReceiveLabel: TextView
+    private lateinit var btnShareQuickFiles: View
+    private lateinit var headerExpandShareScanner: View
+    private lateinit var arrowShareScanner: ImageView
+    private lateinit var containerShareScannerBody: View
+    private lateinit var btnScanLanTile: View
+    private lateinit var btnScanHotspotTile: View
+    private lateinit var btnScanBtTile: View
     private lateinit var btnShareHotspotToggle: Button
     private lateinit var tvHotspotCredentials: TextView
-    private lateinit var layoutShareManualIp: View
+    private lateinit var layoutShareTransferBox: View
     private lateinit var etShareTargetIp: EditText
     private lateinit var btnShareUseIp: Button
     private lateinit var containerSharePeers: LinearLayout
     private lateinit var tvShareSelectedFile: TextView
     private lateinit var tvShareTargetPeer: TextView
     private lateinit var progressShareTransfer: ProgressBar
-    private lateinit var btnSharePickFile: Button
     private lateinit var btnShareSendFile: Button
-    private lateinit var containerShareHistory: LinearLayout
+    private var shareScannerExpanded = true
 
     // Bottom Dock & Drawer
     private lateinit var navHomeBtn: LinearLayout
@@ -249,8 +254,14 @@ class MainActivity : AppCompatActivity() {
             selectedShareUri = uri
             selectedShareFileName = getFileDisplayName(uri)
             selectedShareFileSize = getFileSize(uri)
+            layoutShareTransferBox.visibility = View.VISIBLE
             tvShareSelectedFile.text =
                 "Selected: $selectedShareFileName (${formatFileSize(selectedShareFileSize)})"
+            if (targetShareIp != null || targetShareBtDevice != null) {
+                sendSelectedShareFile()
+            } else {
+                showBanner("TShare", "File selected — scan a peer or enter Target IP below")
+            }
         }
     }
 
@@ -286,7 +297,6 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
         refreshIpDisplay()
         renderChatsList()
-        renderShareHistory()
         updateShareModeUi()
         updateUserDisplay()
         switchTab(Tab.HOME)
@@ -354,23 +364,27 @@ class MainActivity : AppCompatActivity() {
 
         tvShareStatus = findViewById(R.id.tvShareStatus)
         tvShareEndpoint = findViewById(R.id.tvShareEndpoint)
-        btnShareModeLan = findViewById(R.id.btnShareModeLan)
-        btnShareModeHotspot = findViewById(R.id.btnShareModeHotspot)
-        btnShareModeBt = findViewById(R.id.btnShareModeBt)
-        btnShareStartReceiver = findViewById(R.id.btnShareStartReceiver)
-        btnShareScanPeers = findViewById(R.id.btnShareScanPeers)
+        btnShareRefreshIp = findViewById(R.id.btnShareRefreshIp)
+        btnShareQuickSend = findViewById(R.id.btnShareQuickSend)
+        btnShareQuickReceive = findViewById(R.id.btnShareQuickReceive)
+        tvShareReceiveLabel = findViewById(R.id.tvShareReceiveLabel)
+        btnShareQuickFiles = findViewById(R.id.btnShareQuickFiles)
+        headerExpandShareScanner = findViewById(R.id.headerExpandShareScanner)
+        arrowShareScanner = findViewById(R.id.arrowShareScanner)
+        containerShareScannerBody = findViewById(R.id.containerShareScannerBody)
+        btnScanLanTile = findViewById(R.id.btnScanLanTile)
+        btnScanHotspotTile = findViewById(R.id.btnScanHotspotTile)
+        btnScanBtTile = findViewById(R.id.btnScanBtTile)
         btnShareHotspotToggle = findViewById(R.id.btnShareHotspotToggle)
         tvHotspotCredentials = findViewById(R.id.tvHotspotCredentials)
-        layoutShareManualIp = findViewById(R.id.layoutShareManualIp)
+        layoutShareTransferBox = findViewById(R.id.layoutShareTransferBox)
         etShareTargetIp = findViewById(R.id.etShareTargetIp)
         btnShareUseIp = findViewById(R.id.btnShareUseIp)
         containerSharePeers = findViewById(R.id.containerSharePeers)
         tvShareSelectedFile = findViewById(R.id.tvShareSelectedFile)
         tvShareTargetPeer = findViewById(R.id.tvShareTargetPeer)
         progressShareTransfer = findViewById(R.id.progressShareTransfer)
-        btnSharePickFile = findViewById(R.id.btnSharePickFile)
         btnShareSendFile = findViewById(R.id.btnShareSendFile)
-        containerShareHistory = findViewById(R.id.containerShareHistory)
 
         navHomeBtn = findViewById(R.id.navHomeBtn)
         navConnectionsBtn = findViewById(R.id.navConnectionsBtn)
@@ -535,46 +549,59 @@ class MainActivity : AppCompatActivity() {
         }
 
         // TShare Tab
-        btnShareModeLan.setOnClickListener {
+        btnShareRefreshIp.setOnClickListener {
+            updateShareModeUi()
+            showBanner("TShare", "Refreshed status and IP")
+        }
+        btnShareQuickSend.setOnClickListener {
+            shareFilePicker.launch(arrayOf("*/*"))
+        }
+        btnShareQuickReceive.setOnClickListener {
+            toggleShareTcpReceiver()
+            if (hasBluetoothPermissions() && getBtAdapter()?.isEnabled == true) {
+                toggleShareBtReceiver()
+            }
+        }
+        btnShareQuickFiles.setOnClickListener {
+            showShareFilesDialog()
+        }
+        headerExpandShareScanner.setOnClickListener {
+            shareScannerExpanded = !shareScannerExpanded
+            containerShareScannerBody.visibility = if (shareScannerExpanded) View.VISIBLE else View.GONE
+            arrowShareScanner.rotation = if (shareScannerExpanded) 0f else -90f
+        }
+        btnScanLanTile.setOnClickListener {
             shareTransport = ShareTransport.LAN
             updateShareModeUi()
+            scanShareLanPeers()
         }
-        btnShareModeHotspot.setOnClickListener {
+        btnScanHotspotTile.setOnClickListener {
             shareTransport = ShareTransport.HOTSPOT
             updateShareModeUi()
+            scanShareLanPeers()
         }
-        btnShareModeBt.setOnClickListener {
+        btnScanBtTile.setOnClickListener {
             shareTransport = ShareTransport.BLUETOOTH
             updateShareModeUi()
-        }
-        btnShareStartReceiver.setOnClickListener {
-            if (shareTransport == ShareTransport.BLUETOOTH) {
-                toggleShareBtReceiver()
-            } else {
-                toggleShareTcpReceiver()
-            }
-        }
-        btnShareScanPeers.setOnClickListener {
-            if (shareTransport == ShareTransport.BLUETOOTH) {
-                scanShareBluetoothPeers()
-            } else {
-                scanShareLanPeers()
-            }
+            scanShareBluetoothPeers()
         }
         btnShareHotspotToggle.setOnClickListener { toggleApHotspot() }
         btnShareUseIp.setOnClickListener {
             val ip = etShareTargetIp.text.toString().trim()
             if (ip.isEmpty()) {
-                showBanner("TShare", "Enter a receiver IP address")
+                showBanner("TShare", "Enter a Target Host IP Address")
             } else {
                 targetShareIp = ip
                 targetShareBtDevice = null
+                layoutShareTransferBox.visibility = View.VISIBLE
                 tvShareTargetPeer.text = "Target: $ip:$SHARE_PORT (${shareTransport.label})"
-                showBanner("TShare", "Target peer set to $ip")
+                updateShareModeUi()
+                if (selectedShareUri != null) {
+                    sendSelectedShareFile()
+                } else {
+                    showBanner("TShare", "Target IP set to $ip — tap Send to pick a file")
+                }
             }
-        }
-        btnSharePickFile.setOnClickListener {
-            shareFilePicker.launch(arrayOf("*/*"))
         }
         btnShareSendFile.setOnClickListener { sendSelectedShareFile() }
 
@@ -1029,48 +1056,25 @@ class MainActivity : AppCompatActivity() {
     // ==================== TSHARE NEARBY FILE SHARING ====================
 
     private fun updateShareModeUi() {
-        val activeColor = Color.parseColor("#8A2BE2")
-        val inactiveColor = Color.parseColor("#2E2E42")
-
-        btnShareModeLan.setBackgroundColor(if (shareTransport == ShareTransport.LAN) activeColor else inactiveColor)
-        btnShareModeHotspot.setBackgroundColor(if (shareTransport == ShareTransport.HOTSPOT) activeColor else inactiveColor)
-        btnShareModeBt.setBackgroundColor(if (shareTransport == ShareTransport.BLUETOOTH) activeColor else inactiveColor)
-
         val localIp = getLocalIpv4Address() ?: "127.0.0.1"
-        when (shareTransport) {
-            ShareTransport.LAN -> {
-                btnShareHotspotToggle.visibility = View.GONE
-                tvHotspotCredentials.visibility = View.GONE
-                layoutShareManualIp.visibility = View.VISIBLE
-                tvShareEndpoint.text = "LAN Receiver Address: $localIp:$SHARE_PORT"
-                btnShareStartReceiver.text =
-                    if (shareTcpServerSocket != null) "Stop LAN Receiver" else "Start LAN Receiver"
-                btnShareScanPeers.text = "Scan LAN Peers"
-            }
-            ShareTransport.HOTSPOT -> {
-                btnShareHotspotToggle.visibility = View.VISIBLE
-                btnShareHotspotToggle.text =
-                    if (localHotspotReservation != null) "Stop AP Hotspot" else "Create AP Hotspot"
-                layoutShareManualIp.visibility = View.VISIBLE
-                tvShareEndpoint.text = "Hotspot Address: $localIp:$SHARE_PORT"
-                btnShareStartReceiver.text =
-                    if (shareTcpServerSocket != null) "Stop Hotspot Rx" else "Start Hotspot Rx"
-                btnShareScanPeers.text = "Find Hotspot Host"
-            }
-            ShareTransport.BLUETOOTH -> {
-                btnShareHotspotToggle.visibility = View.GONE
-                tvHotspotCredentials.visibility = View.GONE
-                layoutShareManualIp.visibility = View.GONE
-                tvShareEndpoint.text = "Bluetooth RFCOMM Service ($BT_SHARE_NAME)"
-                btnShareStartReceiver.text =
-                    if (shareBtServerSocket != null) "Stop BT Receiver" else "Start BT Receiver"
-                btnShareScanPeers.text = "Scan Paired BT"
-            }
+        tvShareEndpoint.text = "Your IP: $localIp"
+
+        btnShareHotspotToggle.visibility =
+            if (shareTransport == ShareTransport.HOTSPOT) View.VISIBLE else View.GONE
+        btnShareHotspotToggle.text =
+            if (localHotspotReservation != null) "Stop AP Hotspot" else "Create AP Hotspot"
+        if (shareTransport != ShareTransport.HOTSPOT) {
+            tvHotspotCredentials.visibility = View.GONE
         }
 
-        val rxActive = (shareTransport == ShareTransport.BLUETOOTH && shareBtServerSocket != null) ||
-            (shareTransport != ShareTransport.BLUETOOTH && shareTcpServerSocket != null)
-        tvShareStatus.text = "Mode: ${shareTransport.label} • ${if (rxActive) "Listening for files" else "Receiver Idle"}"
+        val rxActive = shareTcpServerSocket != null || shareBtServerSocket != null
+        tvShareReceiveLabel.text = if (rxActive) "Receiving" else "Receive"
+        tvShareStatus.text = when {
+            rxActive -> "Status: Listening (${shareTransport.label})"
+            targetShareIp != null -> "Status: Ready (${targetShareIp})"
+            targetShareBtDevice != null -> "Status: Ready (Bluetooth)"
+            else -> "Status: Disconnected"
+        }
     }
 
     private fun toggleShareTcpReceiver() {
@@ -1115,14 +1119,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val prefix = localIp.substringBeforeLast('.')
-        btnShareScanPeers.isEnabled = false
-        btnShareScanPeers.text = "Scanning..."
         containerSharePeers.removeAllViews()
+        addDiscoveryMessage(containerSharePeers, "Scanning ${shareTransport.label} ($prefix.x)...")
 
         executor.execute {
             val found = linkedSetOf<String>()
             val candidates = linkedSetOf<String>()
-            // Prioritize common Android AP Hotspot gateways when in Hotspot mode
             if (shareTransport == ShareTransport.HOTSPOT) {
                 candidates.add("$prefix.1")
                 candidates.add("192.168.43.1")
@@ -1149,12 +1151,12 @@ class MainActivity : AppCompatActivity() {
             pool.shutdown()
 
             mainHandler.post {
-                btnShareScanPeers.isEnabled = true
+                containerSharePeers.removeAllViews()
                 updateShareModeUi()
                 if (found.isEmpty()) {
                     addDiscoveryMessage(
                         containerSharePeers,
-                        "No TShare receivers found on port $SHARE_PORT.\nStart receiver on the other phone or enter IP above."
+                        "No TShare receivers found on port $SHARE_PORT."
                     )
                 } else {
                     for (ip in found) {
@@ -1162,7 +1164,9 @@ class MainActivity : AppCompatActivity() {
                             targetShareIp = ip
                             targetShareBtDevice = null
                             etShareTargetIp.setText(ip)
+                            layoutShareTransferBox.visibility = View.VISIBLE
                             tvShareTargetPeer.text = "Target: $ip:$SHARE_PORT (${shareTransport.label})"
+                            updateShareModeUi()
                             showBanner("TShare", "Selected receiver $ip")
                         }
                     }
@@ -1323,7 +1327,9 @@ class MainActivity : AppCompatActivity() {
                 addPeerRow(containerSharePeers, name, device.address, "Select") {
                     targetShareBtDevice = device
                     targetShareIp = null
+                    layoutShareTransferBox.visibility = View.VISIBLE
                     tvShareTargetPeer.text = "Target: $name (Bluetooth)"
+                    updateShareModeUi()
                     showBanner("TShare BT", "Target set to $name")
                 }
             }
@@ -1497,26 +1503,25 @@ class MainActivity : AppCompatActivity() {
         peerName: String,
         savedPath: String?
     ) {
-        mainHandler.post {
-            progressShareTransfer.visibility = View.GONE
-            btnShareSendFile.isEnabled = true
-            shareHistory.add(
-                0,
-                ShareTransferItem(
-                    id = "tr_${System.currentTimeMillis()}",
-                    fileName = fileName,
-                    fileSizeBytes = fileSize,
-                    direction = direction,
-                    transport = transport,
-                    peerName = peerName,
-                    status = "Completed",
-                    timestamp = currentTime(),
-                    savedPath = savedPath
+            mainHandler.post {
+                progressShareTransfer.visibility = View.GONE
+                btnShareSendFile.isEnabled = true
+                shareHistory.add(
+                    0,
+                    ShareTransferItem(
+                        id = "tr_${System.currentTimeMillis()}",
+                        fileName = fileName,
+                        fileSizeBytes = fileSize,
+                        direction = direction,
+                        transport = transport,
+                        peerName = peerName,
+                        status = "Completed",
+                        timestamp = currentTime(),
+                        savedPath = savedPath
+                    )
                 )
-            )
-            renderShareHistory()
-            showBanner("TShare $direction", "$fileName (${formatFileSize(fileSize)}) via $transport")
-        }
+                showBanner("TShare $direction", "$fileName (${formatFileSize(fileSize)}) via $transport")
+            }
     }
 
     private fun onShareTransferFailed(reason: String) {
@@ -1527,49 +1532,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderShareHistory() {
-        containerShareHistory.removeAllViews()
-        if (shareHistory.isEmpty()) {
-            addDiscoveryMessage(containerShareHistory, "No nearby transfers yet.")
-            return
+    private fun showShareFilesDialog() {
+        val summary = if (shareHistory.isEmpty()) {
+            "No nearby transfers in this session yet.\nReceived files are saved to Downloads/TShare."
+        } else {
+            shareHistory.joinToString("\n\n") { item ->
+                val pathNote = if (item.savedPath != null) "\nSaved: ${item.savedPath}" else ""
+                "${item.direction}: ${item.fileName} (${formatFileSize(item.fileSizeBytes)})\n${item.transport} • ${item.peerName} • ${item.timestamp}$pathNote"
+            }
         }
-        for (item in shareHistory) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                setBackgroundColor(Color.parseColor("#26283E"))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    setMargins(0, 0, 0, dp(8))
+        AlertDialog.Builder(this)
+            .setTitle("Shared & Received Files")
+            .setMessage(summary)
+            .setPositiveButton("Open Downloads") { _, _ ->
+                try {
+                    startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+                } catch (_: Exception) {
+                    showBanner("TShare", "Files saved in Downloads/TShare")
                 }
             }
-            val tvTitle = TextView(this).apply {
-                text = "${item.direction}: ${item.fileName} (${formatFileSize(item.fileSizeBytes)})"
-                setTextColor(Color.WHITE)
-                textSize = 13f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-            }
-            val tvMeta = TextView(this).apply {
-                text = "${item.transport} • ${item.peerName} • ${item.timestamp}" +
-                    if (item.savedPath != null) "\nSaved: ${item.savedPath}" else ""
-                setTextColor(Color.parseColor("#BBBBCC"))
-                textSize = 11f
-            }
-            row.addView(tvTitle)
-            row.addView(tvMeta)
-            if (item.direction == "Received") {
-                row.setOnClickListener {
-                    try {
-                        startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
-                    } catch (_: Exception) {
-                        showBanner("TShare", "Saved in ${item.savedPath ?: "Downloads/TShare"}")
-                    }
-                }
-            }
-            containerShareHistory.addView(row)
-        }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun getFileDisplayName(uri: Uri): String {

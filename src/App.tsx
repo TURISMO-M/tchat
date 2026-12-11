@@ -5,10 +5,12 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
-  FileUp,
+  Download,
+  Folder,
   Info,
   Menu,
   MessageSquare,
+  Monitor,
   Paperclip,
   Plus,
   Radio,
@@ -133,6 +135,8 @@ export default function App() {
   } | null>(null);
   const [shareProgress, setShareProgress] = useState<number | null>(null);
   const [shareHistory, setShareHistory] = useState<ShareTransferRecord[]>([]);
+  const [shareScannerExpanded, setShareScannerExpanded] = useState(true);
+  const [shareFilesModalOpen, setShareFilesModalOpen] = useState(false);
 
   // In-app sliding notification banner
   const [banner, setBanner] = useState<BannerNotification | null>(null);
@@ -497,20 +501,33 @@ export default function App() {
     const file = e.target.files?.[0];
     if (!file) return;
     const kb = Math.max(1, Math.round(file.size / 1024));
-    setSelectedShareFile({
+    const picked = {
       name: file.name,
       sizeLabel: kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`,
-    });
+    };
+    setSelectedShareFile(picked);
     e.target.value = '';
+
+    const activeTarget = shareTargetPeer || shareManualIp.trim();
+    if (activeTarget) {
+      handleSendShareFile(picked, activeTarget);
+    } else {
+      showBanner('TShare', `Selected ${picked.name}. Select a peer or Connect IP.`);
+    }
   };
 
-  const handleScanSharePeers = () => {
+  const handleScanSharePeers = (modeOverride?: ShareTransportMode) => {
+    const activeMode = modeOverride ?? shareTransport;
+    if (modeOverride) {
+      setShareTransport(modeOverride);
+    }
+    setShareScannerExpanded(true);
     setShareScanning(true);
     window.setTimeout(() => {
       const results =
-        shareTransport === 'Bluetooth'
+        activeMode === 'Bluetooth'
           ? MOCK_BT_DEVICES
-          : shareTransport === 'AP Hotspot'
+          : activeMode === 'AP Hotspot'
             ? [
                 {
                   id: 'ap-1',
@@ -526,7 +543,7 @@ export default function App() {
       setSharePeers(results);
       setShareScanning(false);
       showBanner('TShare', `Found ${results.length} nearby receivers`);
-    }, 600);
+    }, 550);
   };
 
   const handleToggleHotspot = () => {
@@ -541,16 +558,21 @@ export default function App() {
     );
   };
 
-  const handleSendShareFile = () => {
-    if (!selectedShareFile) {
+  const handleSendShareFile = (
+    fileOverride?: { name: string; sizeLabel: string },
+    targetOverride?: string
+  ) => {
+    const fileToSend = fileOverride ?? selectedShareFile;
+    if (!fileToSend) {
       showBanner('TShare', 'Choose a file first');
       return;
     }
-    const target = shareTargetPeer || shareManualIp.trim();
+    const target = targetOverride ?? (shareTargetPeer || shareManualIp.trim());
     if (!target) {
-      showBanner('TShare', 'Select a nearby peer or enter Receiver IP');
+      showBanner('TShare', 'Select a nearby peer or enter Target Host IP');
       return;
     }
+    const modeAtSend = shareTransport;
     setShareProgress(15);
     const interval = window.setInterval(() => {
       setShareProgress((prev) => {
@@ -560,17 +582,17 @@ export default function App() {
           setShareProgress(null);
           const record: ShareTransferRecord = {
             id: `tr-${Date.now()}`,
-            fileName: selectedShareFile.name,
-            sizeLabel: selectedShareFile.sizeLabel,
+            fileName: fileToSend.name,
+            sizeLabel: fileToSend.sizeLabel,
             direction: 'Sent',
-            transport: shareTransport,
+            transport: modeAtSend,
             peerName: target,
             timestamp: formatNowTime(),
           };
           setShareHistory((h) => [record, ...h]);
           showBanner(
             'TShare Sent',
-            `${selectedShareFile.name} delivered via ${shareTransport}`
+            `${fileToSend.name} delivered via ${modeAtSend}`
           );
           return null;
         }
@@ -1329,283 +1351,365 @@ export default function App() {
             </div>
           </section>
         )}
-        {/* TAB 5: TSHARE */}
+        {/* TAB 5: TSHARE HOME (MATCHES SCREENSHOT LAYOUT) */}
         {activeTab === 'share' && (
-          <section className="h-full overflow-y-auto p-3 pb-24">
-            <div className="mx-auto flex max-w-3xl flex-col gap-3">
-              {/* Transport Selector Card */}
+          <section className="h-full overflow-y-auto px-3 pt-2 pb-24">
+            <input
+              ref={shareFileInputRef}
+              type="file"
+              onChange={handleShareFilePicked}
+              className="hidden"
+            />
+            <div className="mx-auto flex max-w-3xl flex-col gap-3.5">
+              {/* 1. STATUS CARD */}
               <div
-                className="rounded-2xl p-4 shadow-sm"
+                className="flex items-center justify-between rounded-2xl p-4 shadow-md"
                 style={{
-                  backgroundColor: 'var(--surface-variant)',
-                  border: '1px solid var(--border-subtle)',
+                  backgroundColor: isDarkTheme ? '#211936' : 'var(--surface-variant)',
+                  border: isDarkTheme ? 'none' : '1px solid var(--border-subtle)',
                 }}
               >
-                <div className="text-[15px] font-bold text-[#8A2BE2]">
-                  TShare Nearby Transfer
+                <div className="min-w-0 flex-1">
+                  <div className="text-[16px] font-bold leading-snug">
+                    Status:{' '}
+                    {shareReceiverActive
+                      ? `Receiving (${shareTransport})`
+                      : shareTargetPeer
+                        ? `Target ${shareTargetPeer}`
+                        : 'Disconnected'}
+                  </div>
+                  <div className="mt-2 text-[15px] font-bold text-[#5972F6]">
+                    {shareTransport === 'Bluetooth'
+                      ? 'Bluetooth RFCOMM: TShareBT'
+                      : `Your IP: ${hotspotActive ? '192.168.43.1' : myIp}`}
+                  </div>
                 </div>
-                <div
-                  className="mt-1 text-xs"
-                  style={{ color: 'var(--text-secondary)' }}
+                <button
+                  type="button"
+                  onClick={handleRefreshIp}
+                  aria-label="Refresh IP and Status"
+                  className="ml-3 rounded-full p-2 text-[#8937E8] transition hover:bg-white/5 active:rotate-90"
                 >
-                  Mode: {shareTransport} •{' '}
-                  {shareReceiverActive ? 'Listening for files' : 'Receiver Idle'}
-                </div>
-                <div className="mt-1 text-xs font-bold text-[#4A90E2]">
-                  {shareTransport === 'Bluetooth'
-                    ? 'Bluetooth RFCOMM Service (TShareBT)'
-                    : shareTransport === 'AP Hotspot'
-                      ? `Hotspot Address: ${hotspotActive ? '192.168.43.1' : myIp}:8889`
-                      : `LAN Receiver Address: ${myIp}:8889`}
-                </div>
+                  <RefreshCw className="h-6 w-6" />
+                </button>
+              </div>
 
-                <div className="mt-3 grid grid-cols-3 gap-1.5">
-                  {(
-                    ['LAN / Wi-Fi', 'AP Hotspot', 'Bluetooth'] as ShareTransportMode[]
-                  ).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => setShareTransport(mode)}
-                      className={`rounded-xl px-2 py-2 text-xs font-semibold transition ${
-                        shareTransport === mode
-                          ? 'bg-[#8A2BE2] text-white'
-                          : ''
+              {/* 2. QUICK ACTIONS CARD (SEND / RECEIVE / FILES) */}
+              <div
+                className="rounded-2xl px-3 py-4 shadow-md"
+                style={{
+                  backgroundColor: isDarkTheme ? '#211936' : 'var(--surface-variant)',
+                  border: isDarkTheme ? 'none' : '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => shareFileInputRef.current?.click()}
+                    className="flex flex-col items-center justify-center rounded-xl py-1 transition hover:opacity-90"
+                  >
+                    <div className="flex h-[60px] w-[60px] items-center justify-center rounded-full bg-[#8937E8] text-white shadow-md">
+                      <Send className="h-6 w-6" />
+                    </div>
+                    <span className="mt-2.5 text-[14px] font-bold">Send</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !shareReceiverActive;
+                      setShareReceiverActive(next);
+                      showBanner(
+                        'TShare Receiver',
+                        next
+                          ? `Listening on ${shareTransport === 'Bluetooth' ? 'Bluetooth RFCOMM' : `${hotspotActive ? '192.168.43.1' : myIp}:8889`}`
+                          : 'Receiver stopped'
+                      );
+                    }}
+                    className="flex flex-col items-center justify-center rounded-xl py-1 transition hover:opacity-90"
+                  >
+                    <div
+                      className={`flex h-[60px] w-[60px] items-center justify-center rounded-full text-white shadow-md transition ${
+                        shareReceiverActive
+                          ? 'bg-[#5972F6] ring-4 ring-[#5972F6]/30'
+                          : 'bg-[#8937E8]'
                       }`}
-                      style={
-                        shareTransport === mode
-                          ? undefined
-                          : {
-                              backgroundColor: 'var(--surface)',
-                              border: '1px solid var(--border-subtle)',
-                            }
-                      }
                     >
-                      {mode}
-                    </button>
-                  ))}
+                      <Download className="h-6 w-6" />
+                    </div>
+                    <span className="mt-2.5 text-[14px] font-bold">
+                      {shareReceiverActive ? 'Receiving' : 'Receive'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShareFilesModalOpen(true)}
+                    className="flex flex-col items-center justify-center rounded-xl py-1 transition hover:opacity-90"
+                  >
+                    <div className="flex h-[60px] w-[60px] items-center justify-center rounded-full bg-[#8937E8] text-white shadow-md">
+                      <Folder className="h-6 w-6 fill-current" />
+                    </div>
+                    <span className="mt-2.5 text-[14px] font-bold">Files</span>
+                  </button>
                 </div>
               </div>
 
-              {/* Receive & Nearby Discovery Card */}
+              {/* 3. SCANNER CARD (3-TILE GRID) */}
               <div
-                className="rounded-2xl p-4 shadow-sm"
+                className="rounded-2xl p-4 shadow-md"
                 style={{
-                  backgroundColor: 'var(--surface-variant)',
-                  border: '1px solid var(--border-subtle)',
+                  backgroundColor: isDarkTheme ? '#211936' : 'var(--surface-variant)',
+                  border: isDarkTheme ? 'none' : '1px solid var(--border-subtle)',
                 }}
               >
-                <div className="text-[15px] font-bold">
-                  Receive &amp; Nearby Discovery
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setShareScannerExpanded((v) => !v)}
+                  className="flex w-full items-center justify-between text-left"
+                >
+                  <span className="text-[16px] font-bold">Scanner</span>
+                  {shareScannerExpanded ? (
+                    <ChevronDown className="h-5 w-5 opacity-80" />
+                  ) : (
+                    <ChevronUp className="h-5 w-5 opacity-80" />
+                  )}
+                </button>
 
-                <div className="mt-2.5 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShareReceiverActive((v) => !v)}
-                    className={`flex-1 rounded-xl px-3 py-2 text-xs font-semibold text-white transition hover:brightness-110 ${
-                      shareReceiverActive ? 'bg-[#4A90E2]' : 'bg-[#8A2BE2]'
-                    }`}
-                  >
-                    {shareReceiverActive ? 'Stop Receiver' : 'Start Receiver'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleScanSharePeers}
-                    disabled={shareScanning}
-                    className="flex-1 rounded-xl bg-[#8A2BE2] px-3 py-2 text-xs font-semibold text-white transition hover:brightness-110 disabled:opacity-60"
-                  >
-                    {shareScanning ? 'Scanning...' : 'Scan Nearby'}
-                  </button>
-                </div>
-
-                {shareTransport === 'AP Hotspot' && (
-                  <div className="mt-2.5">
-                    <button
-                      type="button"
-                      onClick={handleToggleHotspot}
-                      className={`flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-white transition ${
-                        hotspotActive ? 'bg-[#4A90E2]' : 'bg-[#8A2BE2]'
-                      }`}
-                    >
-                      <Radio className="h-4 w-4" />
-                      {hotspotActive ? 'Stop AP Hotspot' : 'Create AP Hotspot'}
-                    </button>
-                    {hotspotActive && (
-                      <div
-                        className="mt-2 rounded-xl p-2.5 text-xs"
-                        style={{ backgroundColor: 'var(--surface)' }}
+                {shareScannerExpanded && (
+                  <div className="mt-3.5 flex flex-col gap-3">
+                    <div className="grid grid-cols-3 gap-2.5">
+                      {/* Scan Local Network */}
+                      <button
+                        type="button"
+                        onClick={() => handleScanSharePeers('LAN / Wi-Fi')}
+                        className="flex h-[112px] flex-col items-center justify-center rounded-[14px] border p-2 text-center transition hover:brightness-110"
+                        style={{
+                          backgroundColor: isDarkTheme ? '#1E1730' : 'var(--surface)',
+                          borderColor:
+                            shareTransport === 'LAN / Wi-Fi'
+                              ? '#8937E8'
+                              : isDarkTheme
+                                ? '#3D345C'
+                                : 'var(--border-subtle)',
+                        }}
                       >
-                        <div>SSID: TShare-AP-8889</div>
-                        <div>Password: tshare-local-key</div>
-                        <div className="font-semibold text-[#4A90E2]">
-                          Receiver IP: 192.168.43.1:8889
+                        <Monitor className="h-6 w-6 text-[#9E63F5]" />
+                        <span className="mt-2.5 text-[12px] font-bold leading-tight">
+                          Scan Local
+                          <br />
+                          Network
+                        </span>
+                      </button>
+
+                      {/* Scan AP Hotspot */}
+                      <button
+                        type="button"
+                        onClick={() => handleScanSharePeers('AP Hotspot')}
+                        className="flex h-[112px] flex-col items-center justify-center rounded-[14px] border p-2 text-center transition hover:brightness-110"
+                        style={{
+                          backgroundColor: isDarkTheme ? '#1E1730' : 'var(--surface)',
+                          borderColor:
+                            shareTransport === 'AP Hotspot'
+                              ? '#8937E8'
+                              : isDarkTheme
+                                ? '#3D345C'
+                                : 'var(--border-subtle)',
+                        }}
+                      >
+                        <Wifi className="h-6 w-6 text-[#D4C9F0]" />
+                        <span className="mt-2.5 text-[12px] font-bold leading-tight">
+                          Scan AP
+                          <br />
+                          Hotspot
+                        </span>
+                      </button>
+
+                      {/* Scan Bluetooth */}
+                      <button
+                        type="button"
+                        onClick={() => handleScanSharePeers('Bluetooth')}
+                        className="flex h-[112px] flex-col items-center justify-center rounded-[14px] border p-2 text-center transition hover:brightness-110"
+                        style={{
+                          backgroundColor: isDarkTheme ? '#1E1730' : 'var(--surface)',
+                          borderColor:
+                            shareTransport === 'Bluetooth'
+                              ? '#8937E8'
+                              : isDarkTheme
+                                ? '#3D345C'
+                                : 'var(--border-subtle)',
+                        }}
+                      >
+                        <Bluetooth className="h-6 w-6 text-[#9E63F5]" />
+                        <span className="mt-2.5 text-[12px] font-bold leading-tight">
+                          Scan
+                          <br />
+                          Bluetooth
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Optional AP Hotspot Toggle when Hotspot mode is chosen */}
+                    {shareTransport === 'AP Hotspot' && (
+                      <div className="flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={handleToggleHotspot}
+                          className={`flex w-full items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold text-white transition ${
+                            hotspotActive ? 'bg-[#5972F6]' : 'bg-[#8937E8]'
+                          }`}
+                        >
+                          <Radio className="h-4 w-4" />
+                          {hotspotActive ? 'Stop AP Hotspot' : 'Create AP Hotspot'}
+                        </button>
+                        {hotspotActive && (
+                          <div
+                            className="rounded-xl p-2.5 text-xs"
+                            style={{
+                              backgroundColor: isDarkTheme
+                                ? '#171128'
+                                : 'var(--surface)',
+                            }}
+                          >
+                            <div>SSID: TShare-AP-8889</div>
+                            <div>Password: tshare-local-key</div>
+                            <div className="font-semibold text-[#5972F6]">
+                              Receiver IP: 192.168.43.1:8889
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Active Transfer Box (only when a file or progress is active) */}
+                    {(selectedShareFile || shareProgress !== null) && (
+                      <div
+                        className="rounded-xl p-3 text-xs"
+                        style={{
+                          backgroundColor: isDarkTheme
+                            ? '#171128'
+                            : 'var(--surface)',
+                        }}
+                      >
+                        <div className="font-semibold">
+                          {selectedShareFile
+                            ? `Selected: ${selectedShareFile.name} (${selectedShareFile.sizeLabel})`
+                            : 'Transferring...'}
                         </div>
+                        <div className="mt-1 text-[#5972F6]">
+                          Target: {shareTargetPeer || shareManualIp.trim() || 'Not selected'}
+                        </div>
+                        {shareProgress !== null && (
+                          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-black/30">
+                            <div
+                              className="h-full bg-[#8937E8] transition-all"
+                              style={{ width: `${shareProgress}%` }}
+                            />
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleSendShareFile()}
+                          className="mt-2.5 w-full rounded-full bg-[#8937E8] px-4 py-2 text-xs font-bold text-white transition hover:brightness-110"
+                        >
+                          Send Selected File Now
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Scanning indicator or Discovered Peers */}
+                    {shareScanning && (
+                      <div
+                        className="text-center text-xs"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Scanning {shareTransport}...
+                      </div>
+                    )}
+
+                    {!shareScanning && sharePeers.length > 0 && (
+                      <div className="flex flex-col gap-2">
+                        {sharePeers.map((peer) => (
+                          <div
+                            key={peer.id}
+                            className="flex items-center justify-between rounded-xl border p-2.5"
+                            style={{
+                              backgroundColor: isDarkTheme
+                                ? '#171128'
+                                : 'var(--surface)',
+                              borderColor: isDarkTheme
+                                ? '#3D345C'
+                                : 'var(--border-subtle)',
+                            }}
+                          >
+                            <div className="min-w-0 pr-2">
+                              <div className="truncate text-xs font-bold">
+                                {peer.name}
+                              </div>
+                              <div
+                                className="truncate text-[11px]"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                {peer.address} • {peer.signal}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShareTargetPeer(`${peer.name} (${peer.address})`);
+                                if (peer.address.includes('.')) {
+                                  setShareManualIp(peer.address);
+                                }
+                                showBanner('TShare', `Target set to ${peer.name}`);
+                              }}
+                              className="shrink-0 rounded-full bg-[#8937E8] px-3 py-1 text-xs font-bold text-white"
+                            >
+                              Select
+                            </button>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
                 )}
-
-                {shareTransport !== 'Bluetooth' && (
-                  <div className="mt-2.5 flex gap-2">
-                    <input
-                      type="text"
-                      value={shareManualIp}
-                      onChange={(e) => setShareManualIp(e.target.value)}
-                      placeholder="Receiver IP (e.g. 192.168.43.1)"
-                      className="flex-1 border-b bg-transparent px-1 py-1.5 text-xs outline-none focus:border-[#8A2BE2]"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (shareManualIp.trim()) {
-                          setShareTargetPeer(shareManualIp.trim());
-                          showBanner(
-                            'TShare',
-                            `Target set to ${shareManualIp.trim()}`
-                          );
-                        }
-                      }}
-                      className="rounded-lg bg-[#4A90E2] px-3 py-1.5 text-xs font-semibold text-white"
-                    >
-                      Set Peer
-                    </button>
-                  </div>
-                )}
-
-                {sharePeers.length > 0 && (
-                  <div className="mt-3 flex flex-col gap-2">
-                    {sharePeers.map((peer) => (
-                      <div
-                        key={peer.id}
-                        className="flex items-center justify-between rounded-xl p-2.5"
-                        style={{
-                          backgroundColor: 'var(--surface)',
-                          border: '1px solid var(--border-subtle)',
-                        }}
-                      >
-                        <div>
-                          <div className="text-xs font-bold">{peer.name}</div>
-                          <div
-                            className="text-[11px]"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            {peer.address} • {peer.signal}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShareTargetPeer(`${peer.name} (${peer.address})`);
-                            showBanner('TShare', `Target set to ${peer.name}`);
-                          }}
-                          className="rounded-lg bg-[#4A90E2] px-3 py-1 text-xs font-semibold text-white"
-                        >
-                          Select
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
 
-              {/* Send File Card */}
+              {/* 4. TARGET HOST IP CARD */}
               <div
-                className="rounded-2xl p-4 shadow-sm"
+                className="rounded-2xl p-4 shadow-md"
                 style={{
-                  backgroundColor: 'var(--surface-variant)',
-                  border: '1px solid var(--border-subtle)',
+                  backgroundColor: isDarkTheme ? '#211936' : 'var(--surface-variant)',
+                  border: isDarkTheme ? 'none' : '1px solid var(--border-subtle)',
                 }}
               >
-                <div className="flex items-center gap-2 text-[15px] font-bold">
-                  <FileUp className="h-4 w-4 text-[#8A2BE2]" />
-                  Send File
-                </div>
-
-                <div
-                  className="mt-2 text-xs"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  {selectedShareFile
-                    ? `Selected: ${selectedShareFile.name} (${selectedShareFile.sizeLabel})`
-                    : 'No file selected'}
-                </div>
-                <div className="mt-1 text-xs text-[#4A90E2]">
-                  Target: {shareTargetPeer || 'Not selected'}
-                </div>
-
-                {shareProgress !== null && (
-                  <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-black/20">
-                    <div
-                      className="h-full bg-[#8A2BE2] transition-all"
-                      style={{ width: `${shareProgress}%` }}
-                    />
-                  </div>
-                )}
-
                 <input
-                  ref={shareFileInputRef}
-                  type="file"
-                  onChange={handleShareFilePicked}
-                  className="hidden"
+                  type="text"
+                  value={shareManualIp}
+                  onChange={(e) => setShareManualIp(e.target.value)}
+                  placeholder="Target Host IP Address"
+                  className="w-full border-b bg-transparent pb-3 text-[16px] outline-none transition focus:border-[#8937E8]"
+                  style={{
+                    borderColor: isDarkTheme ? '#5A5270' : 'var(--border-subtle)',
+                  }}
                 />
-                <div className="mt-3 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => shareFileInputRef.current?.click()}
-                    className="flex-1 rounded-xl px-3 py-2 text-xs font-semibold"
-                    style={{
-                      backgroundColor: 'var(--surface)',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    Choose File
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSendShareFile}
-                    className="flex-1 rounded-xl bg-[#8A2BE2] px-3 py-2 text-xs font-semibold text-white transition hover:brightness-110"
-                  >
-                    Send Now
-                  </button>
-                </div>
-              </div>
-
-              {/* Recent Transfers Card */}
-              <div
-                className="rounded-2xl p-4 shadow-sm"
-                style={{
-                  backgroundColor: 'var(--surface-variant)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <div className="text-sm font-bold">Recent Transfers</div>
-                {shareHistory.length === 0 ? (
-                  <div
-                    className="mt-2 text-xs"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    No nearby transfers yet.
-                  </div>
-                ) : (
-                  <div className="mt-2 flex flex-col gap-2">
-                    {shareHistory.map((item) => (
-                      <div
-                        key={item.id}
-                        className="rounded-xl p-2.5 text-xs"
-                        style={{ backgroundColor: 'var(--surface)' }}
-                      >
-                        <div className="font-bold">
-                          {item.direction}: {item.fileName} ({item.sizeLabel})
-                        </div>
-                        <div style={{ color: 'var(--text-muted)' }}>
-                          {item.transport} • {item.peerName} • {item.timestamp}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ip = shareManualIp.trim();
+                    if (!ip) {
+                      showBanner('TShare', 'Enter Target Host IP Address first');
+                      return;
+                    }
+                    setShareTargetPeer(ip);
+                    showBanner('TShare', `Connected target IP: ${ip}`);
+                    if (selectedShareFile) {
+                      handleSendShareFile(selectedShareFile, ip);
+                    }
+                  }}
+                  className="mt-3.5 h-12 w-full rounded-full bg-[#8937E8] text-[15px] font-bold text-white shadow-md transition hover:brightness-110"
+                >
+                  Connect IP
+                </button>
               </div>
             </div>
           </section>
@@ -1838,6 +1942,67 @@ export default function App() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* TSHARE FILES MODAL */}
+      {shareFilesModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div
+            className="w-full max-w-sm rounded-2xl p-5 shadow-2xl"
+            style={{
+              backgroundColor: isDarkTheme ? '#211936' : 'var(--surface-variant)',
+              border: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold">Shared &amp; Received Files</h3>
+              <button
+                type="button"
+                onClick={() => setShareFilesModalOpen(false)}
+                className="rounded p-1 hover:bg-black/10"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-3 max-h-64 overflow-y-auto">
+              {shareHistory.length === 0 ? (
+                <p
+                  className="py-6 text-center text-xs"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  No transfers yet. Use Send or Receive to transfer files nearby.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {shareHistory.map((item) => (
+                    <div
+                      key={item.id}
+                      className="rounded-xl p-2.5 text-xs"
+                      style={{
+                        backgroundColor: isDarkTheme ? '#171128' : 'var(--surface)',
+                      }}
+                    >
+                      <div className="font-bold">
+                        {item.direction}: {item.fileName} ({item.sizeLabel})
+                      </div>
+                      <div style={{ color: 'var(--text-muted)' }}>
+                        {item.transport} • {item.peerName} • {item.timestamp}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShareFilesModalOpen(false)}
+              className="mt-4 h-10 w-full rounded-full bg-[#8937E8] text-sm font-bold text-white transition hover:brightness-110"
+            >
+              Close
+            </button>
+          </div>
         </div>
       )}
     </div>
