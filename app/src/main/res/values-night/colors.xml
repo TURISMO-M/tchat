@@ -1,0 +1,22 @@
+<resources>
+    <color name="tchat_surface">#140F23</color>
+    <color name="tchat_surface_variant">#211936</color>
+    <color name="tchat_surface_elevated">#271E40</color>
+    <color name="tchat_primary_container">#140F23</color>
+    <color name="tchat_on_primary_container">#F3EFFC</color>
+    <color name="tchat_text_primary">#F3EFFC</color>
+    <color name="tchat_text_secondary">#B6AECB</color>
+    <color name="tchat_text_muted">#8C83A6</color>
+    <color name="tchat_border">#5A5270</color>
+    <color name="tchat_scanner_tile_bg">#271E40</color>
+    <color name="tchat_scanner_tile_border">#5A5270</color>
+    <color name="tchat_inner_box">#171128</color>
+    <color name="tchat_dock_bg">#271E40</color>
+    <color name="tchat_dock_icon_inactive">#968DB0</color>
+    <color name="tchat_bubble_peer">#26283E</color>
+    <color name="tchat_reply_bg">#2E2E42</color>
+    <color name="tchat_device_icon_bg">#1FA67BE8</color>
+    <color name="tchat_scan_icon_tint">#C49AFF</color>
+    <color name="tchat_purple">#8937E8</color>
+    <color name="tchat_blue">#5972F6</color>
+</resources>

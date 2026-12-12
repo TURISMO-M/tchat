@@ -14,5 +14,6 @@ data class ChatThread(
     val title: String,
     var mode: String,
     val endpoint: String? = null,
+    val isTemp: Boolean = false,
     val messages: MutableList<ChatMessage> = mutableListOf()
 )

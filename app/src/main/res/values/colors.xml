@@ -1,8 +1,22 @@
 <resources>
-    <color name="tchat_surface">#12131F</color>
-    <color name="tchat_surface_variant">#1D1E30</color>
-    <color name="tchat_primary_container">#1E1C33</color>
-    <color name="tchat_on_primary_container">#FFFFFF</color>
-    <color name="tchat_purple">#8A2BE2</color>
-    <color name="tchat_blue">#4A90E2</color>
+    <color name="tchat_surface">#F5F4FA</color>
+    <color name="tchat_surface_variant">#FFFFFF</color>
+    <color name="tchat_surface_elevated">#F0ECF9</color>
+    <color name="tchat_primary_container">#EAE4FB</color>
+    <color name="tchat_on_primary_container">#1F1638</color>
+    <color name="tchat_text_primary">#181424</color>
+    <color name="tchat_text_secondary">#555068</color>
+    <color name="tchat_text_muted">#7A748E</color>
+    <color name="tchat_border">#D0C9E2</color>
+    <color name="tchat_scanner_tile_bg">#F2EFFA</color>
+    <color name="tchat_scanner_tile_border">#CFC7E6</color>
+    <color name="tchat_inner_box">#F6F4FC</color>
+    <color name="tchat_dock_bg">#EAE4FB</color>
+    <color name="tchat_dock_icon_inactive">#5C5670</color>
+    <color name="tchat_bubble_peer">#EAE8F4</color>
+    <color name="tchat_reply_bg">#E4E0F2</color>
+    <color name="tchat_device_icon_bg">#1F8937E8</color>
+    <color name="tchat_scan_icon_tint">#7B2CBF</color>
+    <color name="tchat_purple">#8937E8</color>
+    <color name="tchat_blue">#5972F6</color>
 </resources>

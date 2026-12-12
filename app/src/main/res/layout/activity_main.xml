@@ -1,939 +1,334 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.drawerlayout.widget.DrawerLayout 
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/drawerLayout"
+    android:id="@+id/rootAppContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface">
+    android:background="@color/tchat_surface">
 
-    <!-- MAIN CONTENT ROOT -->
-    <RelativeLayout
-        android:id="@+id/mainRootLayout"
+    <androidx.drawerlayout.widget.DrawerLayout
+        android:id="@+id/drawerLayout"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:background="@color/tchat_surface">
 
-        <!-- APP HEADER BAR -->
-        <LinearLayout
-            android:id="@+id/headerBar"
+        <!-- MAIN CONTENT ROOT -->
+        <RelativeLayout
+            android:id="@+id/mainRootLayout"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:layout_alignParentTop="true"
-            android:background="?attr/colorPrimaryContainer"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp">
+            android:layout_height="match_parent">
 
-            <!-- Drawer Icon -->
-            <ImageView
-                android:id="@+id/btnOpenDrawer"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:clickable="true"
-                android:focusable="true"
-                android:src="@drawable/ic_menu_hamburger"
-                app:tint="?attr/colorOnPrimaryContainer" />
-
-            <!-- App Title -->
-            <TextView
-                android:id="@+id/tvHeaderTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_weight="1"
-                android:text="TChat"
-                android:textColor="?attr/colorOnPrimaryContainer"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-
-            <!-- Header Mode Swap Icon -->
-            <ImageView
-                android:id="@+id/btnModeMenu"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:clickable="true"
-                android:contentDescription="Mode Selector"
-                android:focusable="true"
-                android:padding="4dp"
-                android:src="@drawable/ic_mode_swap"
-                android:visibility="gone"
-                app:tint="?attr/colorOnPrimaryContainer" />
-        </LinearLayout>
-
-        <!-- IN-APP SLIDING NOTIFICATION BANNER OVERLAY -->
-        <androidx.cardview.widget.CardView
-            android:id="@+id/cardInAppNotification"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_below="@id/headerBar"
-            android:layout_margin="12dp"
-            android:elevation="10dp"
-            android:visibility="gone"
-            app:cardBackgroundColor="?attr/colorSurfaceVariant"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="8dp">
-
+            <!-- APP HEADER BAR -->
             <LinearLayout
+                android:id="@+id/headerBar"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="56dp"
+                android:layout_alignParentTop="true"
+                android:background="@color/tchat_primary_container"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="12dp">
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp">
 
+                <!-- Drawer Icon (tap opens sidebar, swipe up switches TChat <-> TShare) -->
                 <ImageView
-                    android:id="@+id/imgBannerAvatar"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:src="@android:drawable/ic_dialog_info"
-                    app:tint="#8A2BE2" />
+                    android:id="@+id/btnOpenDrawer"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Menu or swipe up to switch app"
+                    android:focusable="true"
+                    android:padding="2dp"
+                    android:src="@drawable/ic_menu_hamburger"
+                    app:tint="@color/tchat_on_primary_container" />
 
-                <LinearLayout
+                <!-- App Title -->
+                <TextView
+                    android:id="@+id/tvHeaderTitle"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:text="TChat"
+                    android:textColor="@color/tchat_on_primary_container"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/tvBannerSender"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvBannerMessage"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:textColor="#CCCCCC"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                <!-- Header Mode Swap Icon -->
+                <ImageView
+                    android:id="@+id/btnModeMenu"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Mode Selector"
+                    android:focusable="true"
+                    android:padding="4dp"
+                    android:src="@drawable/ic_mode_swap"
+                    android:visibility="gone"
+                    app:tint="@color/tchat_on_primary_container" />
             </LinearLayout>
-        </androidx.cardview.widget.CardView>
 
-        <!-- MAIN CONTAINER FOR TABS -->
-        <FrameLayout
-            android:id="@+id/tabContainer"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_above="@id/bottomFloatingDock"
-            android:layout_below="@id/headerBar">
-
-            <!-- TAB 1: HOME -->
-            <RelativeLayout
-                android:id="@+id/layoutHomeTab"
+            <!-- IN-APP SLIDING NOTIFICATION BANNER OVERLAY -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/cardInAppNotification"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:visibility="visible">
+                android:layout_height="wrap_content"
+                android:layout_below="@id/headerBar"
+                android:layout_margin="12dp"
+                android:elevation="10dp"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/tchat_surface_variant"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="8dp">
 
                 <LinearLayout
-                    android:id="@+id/headerSpacesTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="12dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="8dp"
-                        android:text="Spaces &amp; Direct Messages"
-                        android:textColor="#8A2BE2"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <ScrollView
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:layout_below="@id/headerSpacesTitle"
-                    android:clipToPadding="false"
-                    android:paddingBottom="80dp">
+                    <ImageView
+                        android:id="@+id/imgBannerAvatar"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:src="@android:drawable/ic_dialog_info"
+                        app:tint="@color/tchat_purple" />
 
                     <LinearLayout
-                        android:id="@+id/rvGlobalChats"
-                        android:layout_width="match_parent"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical" />
-                </ScrollView>
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
 
-                <com.google.android.material.floatingactionbutton.FloatingActionButton
-                    android:id="@+id/fabNewChat"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_alignParentEnd="true"
-                    android:layout_alignParentBottom="true"
-                    android:layout_margin="20dp"
-                    android:contentDescription="New Chat or Space"
-                    android:src="@android:drawable/ic_input_add"
-                    app:backgroundTint="#8A2BE2"
-                    app:tint="#FFFFFF" />
+                        <TextView
+                            android:id="@+id/tvBannerSender"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/tchat_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
 
-            </RelativeLayout>
+                        <TextView
+                            android:id="@+id/tvBannerMessage"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:textColor="@color/tchat_text_secondary"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
 
-            <!-- TAB 2: CONNECTIONS -->
-            <ScrollView
-                android:id="@+id/layoutConnectionsTab"
+            <!-- MAIN CONTAINER FOR TABS -->
+            <FrameLayout
+                android:id="@+id/tabContainer"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:padding="12dp"
-                android:visibility="gone">
+                android:layout_above="@id/bottomFloatingDock"
+                android:layout_below="@id/headerBar">
 
-                <LinearLayout
+                <!-- TAB 1: HOME -->
+                <RelativeLayout
+                    android:id="@+id/layoutHomeTab"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
+                    android:layout_height="match_parent"
+                    android:visibility="visible">
 
-                    <!-- IP / Router Info Card -->
-                    <androidx.cardview.widget.CardView
+                    <LinearLayout
+                        android:id="@+id/headerSpacesTitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="12dp"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                        app:cardCornerRadius="16dp"
-                        app:cardElevation="2dp">
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="16dp"
+                            android:paddingVertical="8dp"
+                            android:text="Spaces &amp; Direct Messages"
+                            android:textColor="@color/tchat_purple"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <ScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_below="@id/headerSpacesTitle"
+                        android:clipToPadding="false"
+                        android:paddingBottom="80dp">
 
                         <LinearLayout
+                            android:id="@+id/rvGlobalChats"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="16dp">
+                            android:orientation="vertical" />
+                    </ScrollView>
+
+                    <com.google.android.material.floatingactionbutton.FloatingActionButton
+                        android:id="@+id/fabNewChat"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_alignParentEnd="true"
+                        android:layout_alignParentBottom="true"
+                        android:layout_margin="20dp"
+                        android:contentDescription="New Chat or Space"
+                        android:src="@android:drawable/ic_input_add"
+                        app:backgroundTint="@color/tchat_purple"
+                        app:tint="#FFFFFF" />
+                </RelativeLayout>
+
+                <!-- TAB 2: TCHAT CONNECTIONS (MATCHES CONNECTIONS SCREENSHOT) -->
+                <ScrollView
+                    android:id="@+id/layoutConnectionsTab"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="12dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="20dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <!-- 1. STATUS CARD -->
+                        <androidx.cardview.widget.CardView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="14dp"
+                            app:cardBackgroundColor="@color/tchat_surface_variant"
+                            app:cardCornerRadius="16dp"
+                            app:cardElevation="4dp">
 
                             <LinearLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:gravity="center_vertical"
-                                android:orientation="horizontal">
+                                android:orientation="horizontal"
+                                android:padding="16dp">
 
-                                <TextView
-                                    android:id="@+id/tvStatus"
+                                <LinearLayout
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Status: Disconnected"
-                                    android:textColor="#CCCCCC"
-                                    android:textSize="14sp" />
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:id="@+id/tvStatus"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="Status: Disconnected"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textSize="16sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tvMyIp"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="8dp"
+                                        android:text="Your IP: 192.168.1.38"
+                                        android:textColor="@color/tchat_blue"
+                                        android:textSize="15sp"
+                                        android:textStyle="bold" />
+                                </LinearLayout>
 
                                 <ImageView
                                     android:id="@+id/btnRefreshIp"
-                                    android:layout_width="24dp"
-                                    android:layout_height="24dp"
+                                    android:layout_width="36dp"
+                                    android:layout_height="36dp"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:clickable="true"
+                                    android:contentDescription="Refresh IP and Status"
+                                    android:focusable="true"
+                                    android:padding="6dp"
                                     android:src="@android:drawable/ic_popup_sync"
-                                    app:tint="#8A2BE2" />
+                                    app:tint="@color/tchat_purple" />
                             </LinearLayout>
+                        </androidx.cardview.widget.CardView>
 
-                            <TextView
-                                android:id="@+id/tvMyIp"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp"
-                                android:text="Your IP: 192.168.0.100"
-                                android:textColor="#4A90E2"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-
-                    <!-- Local Router Devices Card -->
-                    <androidx.cardview.widget.CardView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="12dp"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                        app:cardCornerRadius="16dp">
-
-                        <LinearLayout
+                        <!-- 2. HOST CARD -->
+                        <androidx.cardview.widget.CardView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="16dp">
-
-                            <LinearLayout
-                                android:id="@+id/headerExpandWifi"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:id="@+id/tvWifiDiscoveryStatus"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="Local Network Devices"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="15sp"
-                                    android:textStyle="bold" />
-
-                                <ImageView
-                                    android:id="@+id/arrowWifiExpand"
-                                    android:layout_width="28dp"
-                                    android:layout_height="28dp"
-                                    android:background="?attr/selectableItemBackgroundBorderless"
-                                    android:clickable="true"
-                                    android:focusable="true"
-                                    android:padding="4dp"
-                                    android:src="@android:drawable/arrow_down_float"
-                                    app:tint="#FFFFFF" />
-                            </LinearLayout>
-
-                            <Button
-                                android:id="@+id/btnScanLocalNetwork"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="10dp"
-                                android:text="Scan Local Network" />
-
-                            <LinearLayout
-                                android:id="@+id/containerDiscoveredWifi"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
-                                android:orientation="vertical" />
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-
-                    <!-- Bluetooth Devices Card -->
-                    <androidx.cardview.widget.CardView
-                        android:id="@+id/panelBluetooth"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="12dp"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                        app:cardCornerRadius="16dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="16dp">
-
-                            <LinearLayout
-                                android:id="@+id/headerExpandBt"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="Bluetooth Devices"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="15sp"
-                                    android:textStyle="bold" />
-
-                                <ImageView
-                                    android:id="@+id/arrowBtExpand"
-                                    android:layout_width="28dp"
-                                    android:layout_height="28dp"
-                                    android:background="?attr/selectableItemBackgroundBorderless"
-                                    android:clickable="true"
-                                    android:focusable="true"
-                                    android:padding="4dp"
-                                    android:src="@android:drawable/arrow_down_float"
-                                    app:tint="#FFFFFF" />
-                            </LinearLayout>
-
-                            <LinearLayout
-                                android:id="@+id/containerBtContent"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
-                                android:orientation="vertical">
-
-                                <Button
-                                    android:id="@+id/btnBtServer"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:text="START BT HOST" />
-
-                                <Button
-                                    android:id="@+id/btnScanBt"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="4dp"
-                                    android:text="SCAN BT DEVICES" />
-
-                                <LinearLayout
-                                    android:id="@+id/containerBtDevices"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="8dp"
-                                    android:orientation="vertical" />
-                            </LinearLayout>
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-
-                    <!-- Manual IP Connection Card -->
-                    <androidx.cardview.widget.CardView
-                        android:id="@+id/panelIpConnection"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                        app:cardCornerRadius="16dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="16dp">
-
-                            <EditText
-                                android:id="@+id/etTargetIp"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:hint="Target Host IP Address"
-                                android:inputType="text"
-                                android:textColor="#FFFFFF"
-                                android:textColorHint="#888888" />
+                            android:layout_marginBottom="14dp"
+                            app:cardBackgroundColor="@color/tchat_surface_variant"
+                            app:cardCornerRadius="16dp"
+                            app:cardElevation="4dp">
 
                             <LinearLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="10dp"
-                                android:orientation="horizontal">
-
-                                <Button
-                                    android:id="@+id/btnHostTcp"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="Host TCP" />
-
-                                <Button
-                                    android:id="@+id/btnConnectTcp"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:layout_weight="1"
-                                    android:text="Connect IP" />
-                            </LinearLayout>
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-                </LinearLayout>
-            </ScrollView>
-
-            <!-- TAB 3: ACTIVE CHAT -->
-            <RelativeLayout
-                android:id="@+id/layoutChatTab"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:visibility="gone">
-
-                <!-- Reply Preview Bar -->
-                <LinearLayout
-                    android:id="@+id/layoutReplyPreview"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_alignParentTop="true"
-                    android:background="#2E2E42"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="8dp"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:id="@+id/tvReplyPreviewText"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:textColor="#FFFFFF"
-                        android:textSize="13sp" />
-
-                    <ImageView
-                        android:id="@+id/btnCloseReply"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:src="@android:drawable/ic_menu_close_clear_cancel"
-                        app:tint="#FFFFFF" />
-                </LinearLayout>
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rvMessages"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:layout_above="@id/layoutInputArea"
-                    android:layout_below="@id/layoutReplyPreview"
-                    android:clipToPadding="false"
-                    android:padding="10dp"
-                    tools:listitem="@layout/item_chat_message" />
-
-                <!-- Input Field & Attachments Bar -->
-                <LinearLayout
-                    android:id="@+id/layoutInputArea"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_alignParentBottom="true"
-                    android:background="?attr/colorSurfaceVariant"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="8dp">
-
-                    <ImageView
-                        android:id="@+id/btnAttach"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:padding="6dp"
-                        android:src="@android:drawable/ic_menu_add"
-                        app:tint="#8A2BE2" />
-
-                    <EditText
-                        android:id="@+id/etMessage"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@android:color/transparent"
-                        android:hint="Type a message..."
-                        android:padding="10dp"
-                        android:textColor="#FFFFFF"
-                        android:textColorHint="#777777" />
-
-                    <ImageView
-                        android:id="@+id/btnSend"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:padding="6dp"
-                        android:src="@android:drawable/ic_menu_send"
-                        app:tint="#4A90E2" />
-                </LinearLayout>
-            </RelativeLayout>
-
-            <!-- TAB 4: SETTINGS -->
-            <ScrollView
-                android:id="@+id/layoutSettingsTab"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:padding="16dp"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <androidx.cardview.widget.CardView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="16dp"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                        app:cardCornerRadius="16dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="16dp">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Account &amp; Profile"
-                                android:textColor="#FFFFFF"
-                                android:textSize="18sp"
-                                android:textStyle="bold" />
-
-                            <Button
-                                android:id="@+id/btnGoogleSignIn"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="12dp"
-                                android:text="Sign In with Google" />
-
-                            <!-- Username Display (View Mode) -->
-                            <LinearLayout
-                                android:id="@+id/layoutUsernameView"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="12dp"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:id="@+id/tvUsername"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="Username"
-                                    android:textColor="#FFFFFF"
-                                    android:textSize="16sp" />
-
-                                <Button
-                                    android:id="@+id/btnEditUsername"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:text="Edit" />
-                            </LinearLayout>
-
-                            <!-- Username Edit (Edit Mode) -->
-                            <LinearLayout
-                                android:id="@+id/layoutUsernameEdit"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="12dp"
                                 android:orientation="vertical"
-                                android:visibility="gone">
+                                android:padding="16dp">
 
-                                <EditText
-                                    android:id="@+id/etUsername"
+                                <Button
+                                    android:id="@+id/btnHostOptions"
                                     android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:hint="Username"
+                                    android:layout_height="48dp"
+                                    android:background="@drawable/bg_pill_purple"
+                                    android:text="HOST"
+                                    android:textAllCaps="true"
                                     android:textColor="#FFFFFF"
-                                    android:textColorHint="#777777" />
+                                    android:textSize="14sp"
+                                    android:textStyle="bold" />
 
-                                <LinearLayout
+                                <TextView
+                                    android:id="@+id/tvConnHotspotCredentials"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="8dp"
-                                    android:orientation="horizontal">
-
-                                    <Button
-                                        android:id="@+id/btnSaveUsername"
-                                        android:layout_width="0dp"
-                                        android:layout_height="wrap_content"
-                                        android:layout_weight="1"
-                                        android:text="Save" />
-
-                                    <Button
-                                        android:id="@+id/btnCancelEdit"
-                                        android:layout_width="0dp"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginStart="8dp"
-                                        android:layout_weight="1"
-                                        android:text="Cancel" />
-                                </LinearLayout>
+                                    android:layout_marginTop="10dp"
+                                    android:background="@color/tchat_inner_box"
+                                    android:padding="10dp"
+                                    android:textColor="@color/tchat_text_primary"
+                                    android:textSize="12sp"
+                                    android:visibility="gone" />
                             </LinearLayout>
+                        </androidx.cardview.widget.CardView>
 
-                            <Button
-                                android:id="@+id/btnSaveProfile"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="10dp"
-                                android:text="Save Profile" />
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-
-                    <androidx.cardview.widget.CardView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        app:cardBackgroundColor="?attr/colorSurfaceVariant"
-                        app:cardCornerRadius="16dp">
-
-                        <LinearLayout
+                        <!-- 3. SCANNER + DISCOVERED DEVICES CARD -->
+                        <androidx.cardview.widget.CardView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="16dp">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="App Theme"
-                                android:textColor="#FFFFFF"
-                                android:textSize="18sp"
-                                android:textStyle="bold" />
+                            android:layout_marginBottom="14dp"
+                            app:cardBackgroundColor="@color/tchat_surface_variant"
+                            app:cardCornerRadius="16dp"
+                            app:cardElevation="4dp">
 
                             <LinearLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="12dp"
-                                android:orientation="horizontal">
-
-                                <Button
-                                    android:id="@+id/btnThemeSystem"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="System" />
-
-                                <Button
-                                    android:id="@+id/btnThemeDark"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="4dp"
-                                    android:layout_weight="1"
-                                    android:text="Dark" />
-
-                                <Button
-                                    android:id="@+id/btnThemeLight"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="4dp"
-                                    android:layout_weight="1"
-                                    android:text="Light" />
-                            </LinearLayout>
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-                </LinearLayout>
-            </ScrollView>
-
-            <!-- TAB 5: TSHARE HOME (MATCHES SCREENSHOT LAYOUT) -->
-            <ScrollView
-                android:id="@+id/layoutShareTab"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:clipToPadding="false"
-                android:paddingHorizontal="12dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="96dp"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <!-- 1. STATUS CARD -->
-                    <androidx.cardview.widget.CardView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="14dp"
-                        app:cardBackgroundColor="#211936"
-                        app:cardCornerRadius="16dp"
-                        app:cardElevation="4dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:padding="16dp">
-
-                            <LinearLayout
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:id="@+id/tvShareStatus"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Status: Disconnected"
-                                    android:textColor="#E6E0F5"
-                                    android:textSize="16sp"
-                                    android:textStyle="bold" />
-
-                                <TextView
-                                    android:id="@+id/tvShareEndpoint"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="8dp"
-                                    android:text="Your IP: 192.168.1.38"
-                                    android:textColor="#5972F6"
-                                    android:textSize="15sp"
-                                    android:textStyle="bold" />
-                            </LinearLayout>
-
-                            <ImageView
-                                android:id="@+id/btnShareRefreshIp"
-                                android:layout_width="36dp"
-                                android:layout_height="36dp"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:clickable="true"
-                                android:contentDescription="Refresh IP and Status"
-                                android:focusable="true"
-                                android:padding="6dp"
-                                android:src="@android:drawable/ic_popup_sync"
-                                app:tint="#8937E8" />
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-
-                    <!-- 2. QUICK ACTIONS CARD (SEND / RECEIVE / FILES) -->
-                    <androidx.cardview.widget.CardView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="14dp"
-                        app:cardBackgroundColor="#211936"
-                        app:cardCornerRadius="16dp"
-                        app:cardElevation="4dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="horizontal"
-                            android:paddingHorizontal="12dp"
-                            android:paddingVertical="18dp">
-
-                            <!-- Send -->
-                            <LinearLayout
-                                android:id="@+id/btnShareQuickSend"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:orientation="vertical">
-
-                                <FrameLayout
-                                    android:layout_width="60dp"
-                                    android:layout_height="60dp"
-                                    android:background="@drawable/bg_circle_purple">
-
-                                    <ImageView
-                                        android:layout_width="26dp"
-                                        android:layout_height="26dp"
-                                        android:layout_gravity="center"
-                                        android:src="@drawable/ic_share_send" />
-                                </FrameLayout>
+                                android:orientation="vertical"
+                                android:padding="16dp">
 
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="10dp"
-                                    android:text="Send"
-                                    android:textColor="#E6E0F5"
-                                    android:textSize="14sp"
-                                    android:textStyle="bold" />
-                            </LinearLayout>
-
-                            <!-- Receive -->
-                            <LinearLayout
-                                android:id="@+id/btnShareQuickReceive"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:orientation="vertical">
-
-                                <FrameLayout
-                                    android:id="@+id/circleShareReceive"
-                                    android:layout_width="60dp"
-                                    android:layout_height="60dp"
-                                    android:background="@drawable/bg_circle_purple">
-
-                                    <ImageView
-                                        android:layout_width="26dp"
-                                        android:layout_height="26dp"
-                                        android:layout_gravity="center"
-                                        android:src="@drawable/ic_share_receive" />
-                                </FrameLayout>
-
-                                <TextView
-                                    android:id="@+id/tvShareReceiveLabel"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="10dp"
-                                    android:text="Receive"
-                                    android:textColor="#E6E0F5"
-                                    android:textSize="14sp"
-                                    android:textStyle="bold" />
-                            </LinearLayout>
-
-                            <!-- Files -->
-                            <LinearLayout
-                                android:id="@+id/btnShareQuickFiles"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:background="?attr/selectableItemBackgroundBorderless"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:orientation="vertical">
-
-                                <FrameLayout
-                                    android:layout_width="60dp"
-                                    android:layout_height="60dp"
-                                    android:background="@drawable/bg_circle_purple">
-
-                                    <ImageView
-                                        android:layout_width="26dp"
-                                        android:layout_height="26dp"
-                                        android:layout_gravity="center"
-                                        android:src="@drawable/ic_share_files" />
-                                </FrameLayout>
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="10dp"
-                                    android:text="Files"
-                                    android:textColor="#E6E0F5"
-                                    android:textSize="14sp"
-                                    android:textStyle="bold" />
-                            </LinearLayout>
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-
-                    <!-- 3. SCANNER CARD (3-TILE GRID) -->
-                    <androidx.cardview.widget.CardView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="14dp"
-                        app:cardBackgroundColor="#211936"
-                        app:cardCornerRadius="16dp"
-                        app:cardElevation="4dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="16dp">
-
-                            <!-- Collapsible Header -->
-                            <LinearLayout
-                                android:id="@+id/headerExpandShareScanner"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
                                     android:text="Scanner"
-                                    android:textColor="#EDE8FA"
+                                    android:textColor="@color/tchat_text_primary"
                                     android:textSize="16sp"
                                     android:textStyle="bold" />
 
-                                <ImageView
-                                    android:id="@+id/arrowShareScanner"
-                                    android:layout_width="24dp"
-                                    android:layout_height="24dp"
-                                    android:padding="4dp"
-                                    android:src="@android:drawable/arrow_down_float"
-                                    app:tint="#D6CFE8" />
-                            </LinearLayout>
-
-                            <!-- Collapsible Body -->
-                            <LinearLayout
-                                android:id="@+id/containerShareScannerBody"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="14dp"
-                                android:orientation="vertical">
-
-                                <!-- 3 Equal Scanner Tiles -->
+                                <!-- 3 Square Tiles -->
                                 <LinearLayout
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
+                                    android:layout_marginTop="14dp"
                                     android:orientation="horizontal">
 
                                     <LinearLayout
-                                        android:id="@+id/btnScanLanTile"
+                                        android:id="@+id/btnConnScanLanTile"
                                         android:layout_width="0dp"
-                                        android:layout_height="112dp"
+                                        android:layout_height="108dp"
                                         android:layout_weight="1"
                                         android:background="@drawable/bg_scanner_tile"
                                         android:clickable="true"
@@ -943,8 +338,8 @@
                                         android:padding="8dp">
 
                                         <ImageView
-                                            android:layout_width="26dp"
-                                            android:layout_height="26dp"
+                                            android:layout_width="25dp"
+                                            android:layout_height="25dp"
                                             android:src="@drawable/ic_scan_lan" />
 
                                         <TextView
@@ -953,15 +348,15 @@
                                             android:layout_marginTop="10dp"
                                             android:gravity="center"
                                             android:text="Scan Local\nNetwork"
-                                            android:textColor="#EDE8FA"
+                                            android:textColor="@color/tchat_text_primary"
                                             android:textSize="12sp"
                                             android:textStyle="bold" />
                                     </LinearLayout>
 
                                     <LinearLayout
-                                        android:id="@+id/btnScanHotspotTile"
+                                        android:id="@+id/btnConnScanHotspotTile"
                                         android:layout_width="0dp"
-                                        android:layout_height="112dp"
+                                        android:layout_height="108dp"
                                         android:layout_marginStart="10dp"
                                         android:layout_weight="1"
                                         android:background="@drawable/bg_scanner_tile"
@@ -972,8 +367,8 @@
                                         android:padding="8dp">
 
                                         <ImageView
-                                            android:layout_width="26dp"
-                                            android:layout_height="26dp"
+                                            android:layout_width="25dp"
+                                            android:layout_height="25dp"
                                             android:src="@drawable/ic_scan_hotspot" />
 
                                         <TextView
@@ -982,15 +377,15 @@
                                             android:layout_marginTop="10dp"
                                             android:gravity="center"
                                             android:text="Scan AP\nHotspot"
-                                            android:textColor="#EDE8FA"
+                                            android:textColor="@color/tchat_text_primary"
                                             android:textSize="12sp"
                                             android:textStyle="bold" />
                                     </LinearLayout>
 
                                     <LinearLayout
-                                        android:id="@+id/btnScanBtTile"
+                                        android:id="@+id/btnConnScanBtTile"
                                         android:layout_width="0dp"
-                                        android:layout_height="112dp"
+                                        android:layout_height="108dp"
                                         android:layout_marginStart="10dp"
                                         android:layout_weight="1"
                                         android:background="@drawable/bg_scanner_tile"
@@ -1001,8 +396,8 @@
                                         android:padding="8dp">
 
                                         <ImageView
-                                            android:layout_width="26dp"
-                                            android:layout_height="26dp"
+                                            android:layout_width="25dp"
+                                            android:layout_height="25dp"
                                             android:src="@drawable/ic_scan_bluetooth" />
 
                                         <TextView
@@ -1011,338 +406,1135 @@
                                             android:layout_marginTop="10dp"
                                             android:gravity="center"
                                             android:text="Scan\nBluetooth"
-                                            android:textColor="#EDE8FA"
+                                            android:textColor="@color/tchat_text_primary"
                                             android:textSize="12sp"
                                             android:textStyle="bold" />
                                     </LinearLayout>
                                 </LinearLayout>
 
-                                <!-- Optional Hotspot Credentials / Action (shown in Hotspot mode) -->
-                                <Button
-                                    android:id="@+id/btnShareHotspotToggle"
+                                <!-- Divider -->
+                                <View
+                                    android:layout_width="match_parent"
+                                    android:layout_height="1dp"
+                                    android:layout_marginTop="18dp"
+                                    android:layout_marginBottom="14dp"
+                                    android:background="@color/tchat_border" />
+
+                                <!-- Discovered Devices Header -->
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <LinearLayout
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:orientation="vertical">
+
+                                        <TextView
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:text="Discovered Devices"
+                                            android:textColor="@color/tchat_text_primary"
+                                            android:textSize="16sp"
+                                            android:textStyle="bold" />
+
+                                        <TextView
+                                            android:id="@+id/tvConnDiscoveredCount"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginTop="3dp"
+                                            android:text="No devices yet"
+                                            android:textColor="@color/tchat_text_muted"
+                                            android:textSize="12sp" />
+                                    </LinearLayout>
+
+                                    <ImageView
+                                        android:id="@+id/btnConnRescan"
+                                        android:layout_width="36dp"
+                                        android:layout_height="36dp"
+                                        android:background="@drawable/bg_rescan_btn"
+                                        android:clickable="true"
+                                        android:contentDescription="Rescan devices"
+                                        android:focusable="true"
+                                        android:padding="8dp"
+                                        android:src="@android:drawable/ic_popup_sync"
+                                        app:tint="@color/tchat_text_primary" />
+                                </LinearLayout>
+
+                                <!-- Scanning Progress Indicator -->
+                                <LinearLayout
+                                    android:id="@+id/layoutConnScanProgress"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="12dp"
-                                    android:background="@drawable/bg_pill_purple"
-                                    android:text="Create AP Hotspot"
-                                    android:textAllCaps="false"
-                                    android:textColor="#FFFFFF"
-                                    android:visibility="gone" />
+                                    android:background="@color/tchat_inner_box"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal"
+                                    android:paddingHorizontal="12dp"
+                                    android:paddingVertical="10dp"
+                                    android:visibility="gone">
 
-                                <TextView
-                                    android:id="@+id/tvHotspotCredentials"
+                                    <ProgressBar
+                                        android:layout_width="16dp"
+                                        android:layout_height="16dp"
+                                        android:indeterminate="true" />
+
+                                    <TextView
+                                        android:id="@+id/tvConnScanProgressText"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="10dp"
+                                        android:text="Scanning..."
+                                        android:textColor="@color/tchat_text_secondary"
+                                        android:textSize="12sp" />
+                                </LinearLayout>
+
+                                <!-- Empty Devices Placeholder -->
+                                <LinearLayout
+                                    android:id="@+id/layoutConnEmptyDevices"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="8dp"
-                                    android:background="#171128"
-                                    android:padding="10dp"
-                                    android:textColor="#EDE8FA"
-                                    android:textSize="12sp"
-                                    android:visibility="gone" />
+                                    android:layout_marginTop="12dp"
+                                    android:background="@drawable/bg_empty_dashed"
+                                    android:gravity="center"
+                                    android:orientation="vertical"
+                                    android:padding="18dp">
 
-                                <!-- Active Transfer Progress & Selected File (shown only when active) -->
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="No devices found yet"
+                                        android:textColor="@color/tchat_text_secondary"
+                                        android:textSize="13sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="4dp"
+                                        android:gravity="center"
+                                        android:text="Choose a scan method above to look for nearby devices."
+                                        android:textColor="@color/tchat_text_muted"
+                                        android:textSize="11sp" />
+                                </LinearLayout>
+
+                                <!-- Discovered Devices List -->
                                 <LinearLayout
-                                    android:id="@+id/layoutShareTransferBox"
+                                    android:id="@+id/containerConnDevices"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="12dp"
+                                    android:orientation="vertical" />
+                            </LinearLayout>
+                        </androidx.cardview.widget.CardView>
+
+                        <!-- 4. TARGET HOST IP CARD -->
+                        <androidx.cardview.widget.CardView
+                            android:id="@+id/panelIpConnection"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:cardBackgroundColor="@color/tchat_surface_variant"
+                            app:cardCornerRadius="16dp"
+                            app:cardElevation="4dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:padding="16dp">
+
+                                <EditText
+                                    android:id="@+id/etTargetIp"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:backgroundTint="@color/tchat_border"
+                                    android:hint="Target Host IP Address"
+                                    android:inputType="text"
+                                    android:paddingBottom="12dp"
+                                    android:textColor="@color/tchat_text_primary"
+                                    android:textColorHint="@color/tchat_text_muted"
+                                    android:textSize="16sp" />
+
+                                <Button
+                                    android:id="@+id/btnConnectTcp"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="48dp"
+                                    android:layout_marginTop="12dp"
+                                    android:background="@drawable/bg_pill_purple"
+                                    android:text="Connect IP"
+                                    android:textAllCaps="false"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="15sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+                        </androidx.cardview.widget.CardView>
+                    </LinearLayout>
+                </ScrollView>
+
+                <!-- TAB 3: ACTIVE CHAT -->
+                <RelativeLayout
+                    android:id="@+id/layoutChatTab"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:visibility="gone">
+
+                    <!-- Reply Preview Bar -->
+                    <LinearLayout
+                        android:id="@+id/layoutReplyPreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_alignParentTop="true"
+                        android:background="@color/tchat_reply_bg"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="8dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/tvReplyPreviewText"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:textColor="@color/tchat_text_primary"
+                            android:textSize="13sp" />
+
+                        <ImageView
+                            android:id="@+id/btnCloseReply"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:src="@android:drawable/ic_menu_close_clear_cancel"
+                            app:tint="@color/tchat_text_primary" />
+                    </LinearLayout>
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rvMessages"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_above="@id/layoutInputArea"
+                        android:layout_below="@id/layoutReplyPreview"
+                        android:clipToPadding="false"
+                        android:padding="10dp"
+                        tools:listitem="@layout/item_chat_message" />
+
+                    <!-- Input Field & Attachments Bar -->
+                    <LinearLayout
+                        android:id="@+id/layoutInputArea"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_alignParentBottom="true"
+                        android:background="@color/tchat_surface_variant"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="8dp">
+
+                        <ImageView
+                            android:id="@+id/btnAttach"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:padding="6dp"
+                            android:src="@android:drawable/ic_menu_add"
+                            app:tint="@color/tchat_purple" />
+
+                        <EditText
+                            android:id="@+id/etMessage"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="@android:color/transparent"
+                            android:hint="Type a message..."
+                            android:padding="10dp"
+                            android:textColor="@color/tchat_text_primary"
+                            android:textColorHint="@color/tchat_text_muted" />
+
+                        <ImageView
+                            android:id="@+id/btnSend"
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:padding="6dp"
+                            android:src="@android:drawable/ic_menu_send"
+                            app:tint="@color/tchat_blue" />
+                    </LinearLayout>
+                </RelativeLayout>
+
+                <!-- TAB 4: SETTINGS -->
+                <ScrollView
+                    android:id="@+id/layoutSettingsTab"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:padding="16dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <androidx.cardview.widget.CardView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="16dp"
+                            app:cardBackgroundColor="@color/tchat_surface_variant"
+                            app:cardCornerRadius="16dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:padding="16dp">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Account &amp; Profile"
+                                    android:textColor="@color/tchat_text_primary"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+
+                                <Button
+                                    android:id="@+id/btnGoogleSignIn"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="12dp"
+                                    android:text="Sign In with Google" />
+
+                                <!-- Username Display (View Mode) -->
+                                <LinearLayout
+                                    android:id="@+id/layoutUsernameView"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="12dp"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:id="@+id/tvUsername"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:text="Username"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textSize="16sp" />
+
+                                    <Button
+                                        android:id="@+id/btnEditUsername"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="8dp"
+                                        android:text="Edit" />
+                                </LinearLayout>
+
+                                <!-- Username Edit (Edit Mode) -->
+                                <LinearLayout
+                                    android:id="@+id/layoutUsernameEdit"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="12dp"
+                                    android:orientation="vertical"
+                                    android:visibility="gone">
+
+                                    <EditText
+                                        android:id="@+id/etUsername"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:hint="Username"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textColorHint="@color/tchat_text_muted" />
+
+                                    <LinearLayout
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="8dp"
+                                        android:orientation="horizontal">
+
+                                        <Button
+                                            android:id="@+id/btnSaveUsername"
+                                            android:layout_width="0dp"
+                                            android:layout_height="wrap_content"
+                                            android:layout_weight="1"
+                                            android:text="Save" />
+
+                                        <Button
+                                            android:id="@+id/btnCancelEdit"
+                                            android:layout_width="0dp"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginStart="8dp"
+                                            android:layout_weight="1"
+                                            android:text="Cancel" />
+                                    </LinearLayout>
+                                </LinearLayout>
+
+                                <Button
+                                    android:id="@+id/btnSaveProfile"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="10dp"
-                                    android:background="#171128"
-                                    android:orientation="vertical"
-                                    android:padding="10dp"
-                                    android:visibility="gone">
-
-                                    <TextView
-                                        android:id="@+id/tvShareSelectedFile"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="No file selected"
-                                        android:textColor="#E6E0F5"
-                                        android:textSize="12sp" />
-
-                                    <TextView
-                                        android:id="@+id/tvShareTargetPeer"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="2dp"
-                                        android:text="Target: Not selected"
-                                        android:textColor="#5972F6"
-                                        android:textSize="12sp" />
-
-                                    <ProgressBar
-                                        android:id="@+id/progressShareTransfer"
-                                        style="?android:attr/progressBarStyleHorizontal"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="6dp"
-                                        android:max="100"
-                                        android:progress="0"
-                                        android:visibility="gone" />
-
-                                    <Button
-                                        android:id="@+id/btnShareSendFile"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="40dp"
-                                        android:layout_marginTop="8dp"
-                                        android:background="@drawable/bg_pill_purple"
-                                        android:text="Send Selected File Now"
-                                        android:textAllCaps="false"
-                                        android:textColor="#FFFFFF"
-                                        android:textSize="13sp" />
-                                </LinearLayout>
-
-                                <!-- Discovered Nearby Peers -->
-                                <LinearLayout
-                                    android:id="@+id/containerSharePeers"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="8dp"
-                                    android:orientation="vertical" />
+                                    android:text="Save Profile" />
                             </LinearLayout>
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
+                        </androidx.cardview.widget.CardView>
 
-                    <!-- 4. TARGET HOST IP CARD -->
-                    <androidx.cardview.widget.CardView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        app:cardBackgroundColor="#211936"
-                        app:cardCornerRadius="16dp"
-                        app:cardElevation="4dp">
-
-                        <LinearLayout
+                        <androidx.cardview.widget.CardView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="16dp">
+                            android:layout_marginBottom="16dp"
+                            app:cardBackgroundColor="@color/tchat_surface_variant"
+                            app:cardCornerRadius="16dp">
 
-                            <EditText
-                                android:id="@+id/etShareTargetIp"
+                            <LinearLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:backgroundTint="#5A5270"
-                                android:hint="Target Host IP Address"
-                                android:inputType="text"
-                                android:paddingBottom="12dp"
-                                android:textColor="#F3EFFC"
-                                android:textColorHint="#8C83A6"
-                                android:textSize="16sp" />
+                                android:orientation="vertical"
+                                android:padding="16dp">
 
-                            <Button
-                                android:id="@+id/btnShareUseIp"
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="App Theme"
+                                    android:textColor="@color/tchat_text_primary"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="12dp"
+                                    android:orientation="horizontal">
+
+                                    <Button
+                                        android:id="@+id/btnThemeSystem"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:text="System" />
+
+                                    <Button
+                                        android:id="@+id/btnThemeDark"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="4dp"
+                                        android:layout_weight="1"
+                                        android:text="Dark" />
+
+                                    <Button
+                                        android:id="@+id/btnThemeLight"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="4dp"
+                                        android:layout_weight="1"
+                                        android:text="Light" />
+                                </LinearLayout>
+                            </LinearLayout>
+                        </androidx.cardview.widget.CardView>
+
+                        <TextView
+                            android:id="@+id/tvAppVersion"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:paddingVertical="8dp"
+                            android:text="TChat Suite • Version 1.32.0"
+                            android:textColor="@color/tchat_text_muted"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </ScrollView>
+
+                <!-- TAB 5: TSHARE HOME -->
+                <ScrollView
+                    android:id="@+id/layoutShareTab"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="12dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="24dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <!-- 1. STATUS CARD -->
+                        <androidx.cardview.widget.CardView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="14dp"
+                            app:cardBackgroundColor="@color/tchat_surface_variant"
+                            app:cardCornerRadius="16dp"
+                            app:cardElevation="4dp">
+
+                            <LinearLayout
                                 android:layout_width="match_parent"
-                                android:layout_height="48dp"
-                                android:layout_marginTop="12dp"
-                                android:background="@drawable/bg_pill_purple"
-                                android:text="Connect IP"
-                                android:textAllCaps="false"
-                                android:textColor="#FFFFFF"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
-                    </androidx.cardview.widget.CardView>
-                </LinearLayout>
-            </ScrollView>
-        </FrameLayout>
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:padding="16dp">
 
-        <!-- FLOATING PILL BOTTOM NAVIGATION DOCK -->
-        <androidx.cardview.widget.CardView
-            android:id="@+id/bottomFloatingDock"
-            android:layout_width="wrap_content"
-            android:layout_height="54dp"
-            android:layout_alignParentBottom="true"
-            android:layout_centerHorizontal="true"
-            android:layout_marginBottom="20dp"
-            app:cardBackgroundColor="#222438"
-            app:cardCornerRadius="27dp"
-            app:cardElevation="8dp">
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
 
-            <LinearLayout
+                                    <TextView
+                                        android:id="@+id/tvShareStatus"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="Status: Disconnected"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textSize="16sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tvShareEndpoint"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="8dp"
+                                        android:text="Your IP: 192.168.1.38"
+                                        android:textColor="@color/tchat_blue"
+                                        android:textSize="15sp"
+                                        android:textStyle="bold" />
+                                </LinearLayout>
+
+                                <ImageView
+                                    android:id="@+id/btnShareRefreshIp"
+                                    android:layout_width="36dp"
+                                    android:layout_height="36dp"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:clickable="true"
+                                    android:contentDescription="Refresh IP and Status"
+                                    android:focusable="true"
+                                    android:padding="6dp"
+                                    android:src="@android:drawable/ic_popup_sync"
+                                    app:tint="@color/tchat_purple" />
+                            </LinearLayout>
+                        </androidx.cardview.widget.CardView>
+
+                        <!-- 2. QUICK ACTIONS CARD (SEND / RECEIVE / FILES) -->
+                        <androidx.cardview.widget.CardView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="14dp"
+                            app:cardBackgroundColor="@color/tchat_surface_variant"
+                            app:cardCornerRadius="16dp"
+                            app:cardElevation="4dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal"
+                                android:paddingHorizontal="12dp"
+                                android:paddingVertical="18dp">
+
+                                <!-- Send -->
+                                <LinearLayout
+                                    android:id="@+id/btnShareQuickSend"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:clickable="true"
+                                    android:focusable="true"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <FrameLayout
+                                        android:layout_width="60dp"
+                                        android:layout_height="60dp"
+                                        android:background="@drawable/bg_circle_purple">
+
+                                        <ImageView
+                                            android:layout_width="26dp"
+                                            android:layout_height="26dp"
+                                            android:layout_gravity="center"
+                                            android:src="@drawable/ic_share_send" />
+                                    </FrameLayout>
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="10dp"
+                                        android:text="Send"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textSize="14sp"
+                                        android:textStyle="bold" />
+                                </LinearLayout>
+
+                                <!-- Receive -->
+                                <LinearLayout
+                                    android:id="@+id/btnShareQuickReceive"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:clickable="true"
+                                    android:focusable="true"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <FrameLayout
+                                        android:id="@+id/circleShareReceive"
+                                        android:layout_width="60dp"
+                                        android:layout_height="60dp"
+                                        android:background="@drawable/bg_circle_purple">
+
+                                        <ImageView
+                                            android:layout_width="26dp"
+                                            android:layout_height="26dp"
+                                            android:layout_gravity="center"
+                                            android:src="@drawable/ic_share_receive" />
+                                    </FrameLayout>
+
+                                    <TextView
+                                        android:id="@+id/tvShareReceiveLabel"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="10dp"
+                                        android:text="Receive"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textSize="14sp"
+                                        android:textStyle="bold" />
+                                </LinearLayout>
+
+                                <!-- Files -->
+                                <LinearLayout
+                                    android:id="@+id/btnShareQuickFiles"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:background="?attr/selectableItemBackgroundBorderless"
+                                    android:clickable="true"
+                                    android:focusable="true"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <FrameLayout
+                                        android:layout_width="60dp"
+                                        android:layout_height="60dp"
+                                        android:background="@drawable/bg_circle_purple">
+
+                                        <ImageView
+                                            android:layout_width="26dp"
+                                            android:layout_height="26dp"
+                                            android:layout_gravity="center"
+                                            android:src="@drawable/ic_share_files" />
+                                    </FrameLayout>
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="10dp"
+                                        android:text="Files"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textSize="14sp"
+                                        android:textStyle="bold" />
+                                </LinearLayout>
+                            </LinearLayout>
+                        </androidx.cardview.widget.CardView>
+
+                        <!-- 3. SCANNER CARD (3-TILE GRID) -->
+                        <androidx.cardview.widget.CardView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="14dp"
+                            app:cardBackgroundColor="@color/tchat_surface_variant"
+                            app:cardCornerRadius="16dp"
+                            app:cardElevation="4dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:padding="16dp">
+
+                                <!-- Collapsible Header -->
+                                <LinearLayout
+                                    android:id="@+id/headerExpandShareScanner"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:clickable="true"
+                                    android:focusable="true"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:text="Scanner"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textSize="16sp"
+                                        android:textStyle="bold" />
+
+                                    <ImageView
+                                        android:id="@+id/arrowShareScanner"
+                                        android:layout_width="24dp"
+                                        android:layout_height="24dp"
+                                        android:padding="4dp"
+                                        android:src="@android:drawable/arrow_down_float"
+                                        app:tint="@color/tchat_text_secondary" />
+                                </LinearLayout>
+
+                                <!-- Collapsible Body -->
+                                <LinearLayout
+                                    android:id="@+id/containerShareScannerBody"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="14dp"
+                                    android:orientation="vertical">
+
+                                    <!-- 3 Equal Scanner Tiles -->
+                                    <LinearLayout
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:orientation="horizontal">
+
+                                        <LinearLayout
+                                            android:id="@+id/btnScanLanTile"
+                                            android:layout_width="0dp"
+                                            android:layout_height="112dp"
+                                            android:layout_weight="1"
+                                            android:background="@drawable/bg_scanner_tile"
+                                            android:clickable="true"
+                                            android:focusable="true"
+                                            android:gravity="center"
+                                            android:orientation="vertical"
+                                            android:padding="8dp">
+
+                                            <ImageView
+                                                android:layout_width="26dp"
+                                                android:layout_height="26dp"
+                                                android:src="@drawable/ic_scan_lan" />
+
+                                            <TextView
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:layout_marginTop="10dp"
+                                                android:gravity="center"
+                                                android:text="Scan Local\nNetwork"
+                                                android:textColor="@color/tchat_text_primary"
+                                                android:textSize="12sp"
+                                                android:textStyle="bold" />
+                                        </LinearLayout>
+
+                                        <LinearLayout
+                                            android:id="@+id/btnScanHotspotTile"
+                                            android:layout_width="0dp"
+                                            android:layout_height="112dp"
+                                            android:layout_marginStart="10dp"
+                                            android:layout_weight="1"
+                                            android:background="@drawable/bg_scanner_tile"
+                                            android:clickable="true"
+                                            android:focusable="true"
+                                            android:gravity="center"
+                                            android:orientation="vertical"
+                                            android:padding="8dp">
+
+                                            <ImageView
+                                                android:layout_width="26dp"
+                                                android:layout_height="26dp"
+                                                android:src="@drawable/ic_scan_hotspot" />
+
+                                            <TextView
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:layout_marginTop="10dp"
+                                                android:gravity="center"
+                                                android:text="Scan AP\nHotspot"
+                                                android:textColor="@color/tchat_text_primary"
+                                                android:textSize="12sp"
+                                                android:textStyle="bold" />
+                                        </LinearLayout>
+
+                                        <LinearLayout
+                                            android:id="@+id/btnScanBtTile"
+                                            android:layout_width="0dp"
+                                            android:layout_height="112dp"
+                                            android:layout_marginStart="10dp"
+                                            android:layout_weight="1"
+                                            android:background="@drawable/bg_scanner_tile"
+                                            android:clickable="true"
+                                            android:focusable="true"
+                                            android:gravity="center"
+                                            android:orientation="vertical"
+                                            android:padding="8dp">
+
+                                            <ImageView
+                                                android:layout_width="26dp"
+                                                android:layout_height="26dp"
+                                                android:src="@drawable/ic_scan_bluetooth" />
+
+                                            <TextView
+                                                android:layout_width="wrap_content"
+                                                android:layout_height="wrap_content"
+                                                android:layout_marginTop="10dp"
+                                                android:gravity="center"
+                                                android:text="Scan\nBluetooth"
+                                                android:textColor="@color/tchat_text_primary"
+                                                android:textSize="12sp"
+                                                android:textStyle="bold" />
+                                        </LinearLayout>
+                                    </LinearLayout>
+
+                                    <!-- Optional Hotspot Credentials / Action (shown in Hotspot mode) -->
+                                    <Button
+                                        android:id="@+id/btnShareHotspotToggle"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="12dp"
+                                        android:background="@drawable/bg_pill_purple"
+                                        android:text="Create AP Hotspot"
+                                        android:textAllCaps="false"
+                                        android:textColor="#FFFFFF"
+                                        android:visibility="gone" />
+
+                                    <TextView
+                                        android:id="@+id/tvHotspotCredentials"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="8dp"
+                                        android:background="@color/tchat_inner_box"
+                                        android:padding="10dp"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textSize="12sp"
+                                        android:visibility="gone" />
+
+                                    <!-- Active Transfer Progress (shown for both Sending and Receiving) -->
+                                    <LinearLayout
+                                        android:id="@+id/layoutShareTransferBox"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="10dp"
+                                        android:background="@color/tchat_inner_box"
+                                        android:orientation="vertical"
+                                        android:padding="12dp"
+                                        android:visibility="gone">
+
+                                        <TextView
+                                            android:id="@+id/tvShareSelectedFile"
+                                            android:layout_width="match_parent"
+                                            android:layout_height="wrap_content"
+                                            android:text="No file selected"
+                                            android:textColor="@color/tchat_text_primary"
+                                            android:textSize="13sp"
+                                            android:textStyle="bold" />
+
+                                        <TextView
+                                            android:id="@+id/tvShareTargetPeer"
+                                            android:layout_width="match_parent"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginTop="3dp"
+                                            android:text="Target: Not selected"
+                                            android:textColor="@color/tchat_blue"
+                                            android:textSize="12sp" />
+
+                                        <ProgressBar
+                                            android:id="@+id/progressShareTransfer"
+                                            style="?android:attr/progressBarStyleHorizontal"
+                                            android:layout_width="match_parent"
+                                            android:layout_height="wrap_content"
+                                            android:layout_marginTop="8dp"
+                                            android:max="100"
+                                            android:progress="0"
+                                            android:progressTint="@color/tchat_purple"
+                                            android:visibility="gone" />
+
+                                        <Button
+                                            android:id="@+id/btnShareSendFile"
+                                            android:layout_width="match_parent"
+                                            android:layout_height="40dp"
+                                            android:layout_marginTop="8dp"
+                                            android:background="@drawable/bg_pill_purple"
+                                            android:text="Send Selected File Now"
+                                            android:textAllCaps="false"
+                                            android:textColor="#FFFFFF"
+                                            android:textSize="13sp" />
+                                    </LinearLayout>
+
+                                    <!-- Discovered Nearby Peers -->
+                                    <LinearLayout
+                                        android:id="@+id/containerSharePeers"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="8dp"
+                                        android:orientation="vertical" />
+                                </LinearLayout>
+                            </LinearLayout>
+                        </androidx.cardview.widget.CardView>
+
+                        <!-- 4. TARGET HOST IP CARD -->
+                        <androidx.cardview.widget.CardView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:cardBackgroundColor="@color/tchat_surface_variant"
+                            app:cardCornerRadius="16dp"
+                            app:cardElevation="4dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:padding="16dp">
+
+                                <EditText
+                                    android:id="@+id/etShareTargetIp"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:backgroundTint="@color/tchat_border"
+                                    android:hint="Target Host IP Address"
+                                    android:inputType="text"
+                                    android:paddingBottom="12dp"
+                                    android:textColor="@color/tchat_text_primary"
+                                    android:textColorHint="@color/tchat_text_muted"
+                                    android:textSize="16sp" />
+
+                                <Button
+                                    android:id="@+id/btnShareUseIp"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="48dp"
+                                    android:layout_marginTop="12dp"
+                                    android:background="@drawable/bg_pill_purple"
+                                    android:text="Connect IP"
+                                    android:textAllCaps="false"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="15sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+                        </androidx.cardview.widget.CardView>
+                    </LinearLayout>
+                </ScrollView>
+            </FrameLayout>
+
+            <!-- FLOATING PILL BOTTOM NAVIGATION DOCK -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/bottomFloatingDock"
                 android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp">
+                android:layout_height="54dp"
+                android:layout_alignParentBottom="true"
+                android:layout_centerHorizontal="true"
+                android:layout_marginBottom="20dp"
+                app:cardBackgroundColor="@color/tchat_dock_bg"
+                app:cardCornerRadius="27dp"
+                app:cardElevation="8dp">
 
                 <LinearLayout
-                    android:id="@+id/navHomeBtn"
-                    android:layout_width="72dp"
-                    android:layout_height="38dp"
-                    android:background="@drawable/bg_nav_active_pill"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="horizontal">
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp">
 
-                    <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:src="@android:drawable/ic_menu_compass"
-                        app:tint="#FFFFFF" />
+                    <LinearLayout
+                        android:id="@+id/navHomeBtn"
+                        android:layout_width="76dp"
+                        android:layout_height="38dp"
+                        android:background="@drawable/bg_nav_active_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/navHomeIcon"
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:src="@android:drawable/ic_menu_compass"
+                            app:tint="#FFFFFF" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/navConnectionsBtn"
+                        android:layout_width="76dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/navConnectionsIcon"
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:src="@android:drawable/ic_menu_share"
+                            app:tint="@color/tchat_dock_icon_inactive" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/navSettingsBtn"
+                        android:layout_width="76dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="6dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/navSettingsIcon"
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:src="@android:drawable/ic_menu_preferences"
+                            app:tint="@color/tchat_dock_icon_inactive" />
+                    </LinearLayout>
                 </LinearLayout>
+            </androidx.cardview.widget.CardView>
+        </RelativeLayout>
 
-                <LinearLayout
-                    android:id="@+id/navConnectionsBtn"
-                    android:layout_width="72dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="6dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="horizontal">
+        <!-- LEFT SIDEBAR DRAWER MENU (ONLY TCHAT & TSHARE + SIGN OUT) -->
+        <LinearLayout
+            android:id="@+id/drawerMenu"
+            android:layout_width="280dp"
+            android:layout_height="match_parent"
+            android:layout_gravity="start"
+            android:background="@color/tchat_surface_variant"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-                    <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:src="@android:drawable/ic_menu_share"
-                        app:tint="#CCCCCC" />
-                </LinearLayout>
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="TChat"
+                android:textColor="@color/tchat_text_primary"
+                android:textSize="24sp"
+                android:textStyle="bold" />
 
-                <LinearLayout
-                    android:id="@+id/navSettingsBtn"
-                    android:layout_width="72dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="6dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="horizontal">
+            <TextView
+                android:id="@+id/tvDrawerUser"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Logged in as: User"
+                android:textColor="@color/tchat_purple"
+                android:textSize="13sp" />
 
-                    <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:src="@android:drawable/ic_menu_preferences"
-                        app:tint="#CCCCCC" />
-                </LinearLayout>
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="16dp"
+                android:background="@color/tchat_border" />
 
-    </RelativeLayout>
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="12dp"
+                android:paddingBottom="6dp"
+                android:text="APPS"
+                android:textColor="@color/tchat_text_muted"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
-    <!-- LEFT SIDEBAR DRAWER MENU -->
+            <TextView
+                android:id="@+id/drawerAppTChat"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:padding="14dp"
+                android:text="💬 TChat"
+                android:textColor="@color/tchat_text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/drawerAppTShare"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:padding="14dp"
+                android:text="📤 TShare (Nearby Files)"
+                android:textColor="@color/tchat_text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:paddingHorizontal="14dp"
+                android:text="Tip: Swipe up on the top-left menu button to switch apps."
+                android:textColor="@color/tchat_text_muted"
+                android:textSize="11sp" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:gravity="center"
+                android:text="v1.32.0"
+                android:textColor="@color/tchat_text_muted"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnDrawerLogout"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Sign Out" />
+        </LinearLayout>
+    </androidx.drawerlayout.widget.DrawerLayout>
+
+    <!-- INTRO SPLASH OVERLAY (~1.65s smooth fade/scale) -->
     <LinearLayout
-        android:id="@+id/drawerMenu"
-        android:layout_width="280dp"
+        android:id="@+id/layoutSplashIntro"
+        android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_gravity="start"
-        android:background="?attr/colorSurfaceVariant"
+        android:background="@color/tchat_surface"
+        android:clickable="true"
+        android:elevation="24dp"
+        android:focusable="true"
+        android:gravity="center"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="32dp">
+
+        <ImageView
+            android:id="@+id/imgSplashLogo"
+            android:layout_width="96dp"
+            android:layout_height="96dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_launcher_app" />
+
+        <TextView
+            android:id="@+id/tvSplashTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="TChat"
+            android:textColor="@color/tchat_text_primary"
+            android:textSize="30sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvSplashSubtitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Nearby Chat &amp; Direct File Share"
+            android:textColor="@color/tchat_text_secondary"
+            android:textSize="14sp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="TChat"
-            android:textColor="#FFFFFF"
-            android:textSize="24sp"
+            android:text="v1.32.0"
+            android:textColor="@color/tchat_purple"
+            android:textSize="12sp"
             android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvDrawerUser"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Logged in as: User"
-            android:textColor="#8A2BE2"
-            android:textSize="13sp" />
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="16dp"
-            android:layout_marginBottom="16dp"
-            android:background="#333333" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="12dp"
-            android:paddingBottom="4dp"
-            android:text="APPS"
-            android:textColor="#8888AA"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/drawerAppTChat"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:padding="12dp"
-            android:text="💬 TChat"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/drawerAppTShare"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:padding="12dp"
-            android:text="📤 TShare (Nearby Files)"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="10dp"
-            android:layout_marginBottom="10dp"
-            android:background="#333333" />
-
-        <TextView
-            android:id="@+id/drawerItemHome"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:padding="12dp"
-            android:text="🏠 Spaces &amp; Home"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp" />
-
-        <TextView
-            android:id="@+id/drawerItemConnect"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:padding="12dp"
-            android:text="📡 Local &amp; BT Connections"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp" />
-
-        <TextView
-            android:id="@+id/drawerItemSettings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:padding="12dp"
-            android:text="⚙️ App Settings"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp" />
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <Button
-            android:id="@+id/btnDrawerLogout"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Sign Out" />
-
     </LinearLayout>
 
-</androidx.drawerlayout.widget.DrawerLayout>
+</FrameLayout>

@@ -54,10 +54,13 @@ function formatNowTime(): string {
 
 export default function App() {
   // Navigation & UI state
+  const [activeApp, setActiveApp] = useState<'tchat' | 'tshare'>('tchat');
   const [activeTab, setActiveTab] = useState<TabId>('home');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [newChatModalOpen, setNewChatModalOpen] = useState(false);
+  const [splashVisible, setSplashVisible] = useState(true);
+  const [splashFading, setSplashFading] = useState(false);
 
   // Theme state
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
@@ -108,17 +111,18 @@ export default function App() {
   const [newChatMode, setNewChatMode] = useState<ConnectionMode>('Space');
 
   // Connections tab state
-  const [myIp, setMyIp] = useState('192.168.0.100');
+  const [myIp, setMyIp] = useState('192.168.1.38');
   const [connectionStatus, setConnectionStatus] = useState('Disconnected');
-  const [wifiExpanded, setWifiExpanded] = useState(true);
-  const [btExpanded, setBtExpanded] = useState(true);
-  const [wifiScanning, setWifiScanning] = useState(false);
-  const [discoveredWifi, setDiscoveredWifi] = useState<DiscoveredDevice[]>([]);
-  const [btHostActive, setBtHostActive] = useState(false);
-  const [btScanning, setBtScanning] = useState(false);
-  const [discoveredBt, setDiscoveredBt] = useState<DiscoveredDevice[]>([]);
+  const [connHostModalOpen, setConnHostModalOpen] = useState(false);
+  const [connHostingMode, setConnHostingMode] = useState<
+    'Local Wi-Fi' | 'AP Hotspot' | 'Bluetooth' | null
+  >(null);
+  const [connScanMethod, setConnScanMethod] = useState<
+    'Local Network' | 'AP Hotspot' | 'Bluetooth'
+  >('Local Network');
+  const [connScanning, setConnScanning] = useState(false);
+  const [connDevices, setConnDevices] = useState<DiscoveredDevice[]>([]);
   const [targetIp, setTargetIp] = useState('');
-  const [tcpHosting, setTcpHosting] = useState(false);
 
   // TShare state
   const [shareTransport, setShareTransport] =
@@ -133,6 +137,10 @@ export default function App() {
     name: string;
     sizeLabel: string;
   } | null>(null);
+  const [shareTransferDirection, setShareTransferDirection] = useState<
+    'Sending' | 'Receiving' | null
+  >(null);
+  const [shareTransferLabel, setShareTransferLabel] = useState('');
   const [shareProgress, setShareProgress] = useState<number | null>(null);
   const [shareHistory, setShareHistory] = useState<ShareTransferRecord[]>([]);
   const [shareScannerExpanded, setShareScannerExpanded] = useState(true);
@@ -144,6 +152,8 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const shareFileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const menuSwipeStartY = useRef<number | null>(null);
+  const menuSwipeTriggered = useRef(false);
 
   const activeThread = useMemo(
     () => threads.find((t) => t.id === activeThreadId) || threads[0],
@@ -174,6 +184,15 @@ export default function App() {
     }
   }, [activeTab, activeThread?.messages.length]);
 
+  useEffect(() => {
+    const t1 = window.setTimeout(() => setSplashFading(true), 1250);
+    const t2 = window.setTimeout(() => setSplashVisible(false), 1650);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, []);
+
   const showBanner = (sender: string, message: string) => {
     if (bannerTimerRef.current) {
       window.clearTimeout(bannerTimerRef.current);
@@ -191,10 +210,33 @@ export default function App() {
     setActiveThreadId(threadId);
     setReplyingTo(null);
     setModeMenuOpen(false);
+    setActiveApp('tchat');
     setActiveTab('chat');
   };
 
+  const switchApp = (app: 'tchat' | 'tshare') => {
+    setActiveApp(app);
+    setDrawerOpen(false);
+    setModeMenuOpen(false);
+    setActiveTab(app === 'tshare' ? 'share' : 'home');
+  };
+
+  const toggleActiveAppQuick = () => {
+    if (activeApp === 'tchat') {
+      switchApp('tshare');
+      showBanner('Switched App', 'Opened TShare');
+    } else {
+      switchApp('tchat');
+      showBanner('Switched App', 'Opened TChat');
+    }
+  };
+
   const switchTab = (tab: TabId) => {
+    if (tab === 'share') {
+      setActiveApp('tshare');
+    } else if (tab === 'home' || tab === 'connections' || tab === 'chat') {
+      setActiveApp('tchat');
+    }
     setActiveTab(tab);
     setDrawerOpen(false);
     setModeMenuOpen(false);
@@ -303,52 +345,56 @@ export default function App() {
   };
 
   const handleRefreshIp = () => {
-    const octet = 100 + Math.floor(Math.random() * 140);
-    const nextIp = `192.168.0.${octet}`;
+    const octet = 38 + Math.floor(Math.random() * 140);
+    const nextIp = `192.168.1.${octet}`;
     setMyIp(nextIp);
     showBanner('Network Info', `Local IP refreshed: ${nextIp}`);
   };
 
-  const handleScanWifi = () => {
-    setWifiScanning(true);
-    setWifiExpanded(true);
+  const handleConnScan = (
+    method: 'Local Network' | 'AP Hotspot' | 'Bluetooth'
+  ) => {
+    setConnScanMethod(method);
+    setConnScanning(true);
+    setConnDevices([]);
     window.setTimeout(() => {
-      setDiscoveredWifi(MOCK_WIFI_DEVICES);
-      setWifiScanning(false);
+      const results: DiscoveredDevice[] =
+        method === 'Bluetooth'
+          ? MOCK_BT_DEVICES
+          : method === 'AP Hotspot'
+            ? [
+                {
+                  id: 'conn-ap-1',
+                  name: 'TChat Hotspot Device',
+                  address: '192.168.43.1',
+                  kind: 'wifi',
+                  signal: 'AP Hotspot · Connected device',
+                  connected: false,
+                },
+              ]
+            : MOCK_WIFI_DEVICES;
+      setConnDevices(results);
+      setConnScanning(false);
       showBanner(
-        'Local Network',
-        `Found ${MOCK_WIFI_DEVICES.length} devices on subnet`
-      );
-    }, 650);
-  };
-
-  const handleScanBt = () => {
-    setBtScanning(true);
-    setBtExpanded(true);
-    window.setTimeout(() => {
-      setDiscoveredBt(MOCK_BT_DEVICES);
-      setBtScanning(false);
-      showBanner(
-        'Bluetooth',
-        `Discovered ${MOCK_BT_DEVICES.length} nearby devices`
+        method,
+        `Found ${results.length} ${results.length === 1 ? 'device' : 'devices'}`
       );
     }, 650);
   };
 
   const handleConnectPeer = (device: DiscoveredDevice) => {
     const mode: ConnectionMode =
-      device.kind === 'wifi' ? 'Local Wi-Fi' : 'Bluetooth';
-    if (device.kind === 'wifi') {
-      setDiscoveredWifi((prev) =>
-        prev.map((d) => ({ ...d, connected: d.id === device.id }))
-      );
-    } else {
-      setDiscoveredBt((prev) =>
-        prev.map((d) => ({ ...d, connected: d.id === device.id }))
-      );
-    }
+      device.kind === 'bluetooth'
+        ? 'Bluetooth'
+        : connScanMethod === 'AP Hotspot'
+          ? 'Local Wi-Fi'
+          : 'Local Wi-Fi';
+
+    setConnDevices((prev) =>
+      prev.map((d) => ({ ...d, connected: d.id === device.id }))
+    );
     setConnectionStatus(`Connected to ${device.name} (${mode})`);
-    showBanner(device.name, `Connected via ${mode}`);
+    showBanner(device.name, `Temp chat started via ${mode}`);
 
     const existing = threads.find((t) => t.endpoint === device.address);
     if (existing) {
@@ -366,7 +412,7 @@ export default function App() {
         {
           id: `msg-conn-${Date.now()}`,
           sender: device.name,
-          text: `Peer session established over ${mode} (${device.address}).`,
+          text: `Temporary chat established over ${mode} (${device.address}).`,
           timestamp: formatNowTime(),
           isOwn: false,
         },
@@ -376,28 +422,22 @@ export default function App() {
     openThread(peerThread.id);
   };
 
-  const handleToggleBtHost = () => {
-    const next = !btHostActive;
-    setBtHostActive(next);
+  const handleConnStartHost = (
+    mode: 'Local Wi-Fi' | 'AP Hotspot' | 'Bluetooth' | null
+  ) => {
+    setConnHostModalOpen(false);
+    setConnHostingMode(mode);
+    if (!mode) {
+      setConnectionStatus('Disconnected');
+      showBanner('TChat Host', 'Stopped hosting');
+      return;
+    }
     setConnectionStatus(
-      next ? 'Hosting Bluetooth RFCOMM server' : 'Disconnected'
+      mode === 'Bluetooth'
+        ? 'Hosting Bluetooth RFCOMM'
+        : `Hosting ${mode} (${myIp}:8888)`
     );
-    showBanner(
-      'Bluetooth Host',
-      next ? 'BT Host started and discoverable' : 'BT Host stopped'
-    );
-  };
-
-  const handleHostTcp = () => {
-    const next = !tcpHosting;
-    setTcpHosting(next);
-    setConnectionStatus(
-      next ? `Hosting TCP on ${myIp}:8888` : 'Disconnected'
-    );
-    showBanner(
-      'TCP Socket',
-      next ? `Listening on ${myIp}:8888` : 'TCP Host stopped'
-    );
+    showBanner('TChat Host', `Hosting over ${mode}`);
   };
 
   const handleConnectIp = () => {
@@ -406,8 +446,8 @@ export default function App() {
       showBanner('TCP Connection', 'Enter a Target Host IP Address first');
       return;
     }
-    setConnectionStatus(`Connected to TCP ${ip}`);
-    showBanner('TCP Connected', `Established socket link to ${ip}`);
+    setConnectionStatus(`Connected (${ip})`);
+    showBanner('TCP Connected', `Temp chat started with ${ip}`);
 
     const existing = threads.find((t) => t.endpoint === ip);
     if (existing) {
@@ -425,7 +465,7 @@ export default function App() {
         {
           id: `tcp-init-${Date.now()}`,
           sender: `Peer (${ip})`,
-          text: `Connected to host ${ip}.`,
+          text: `Temporary chat connected to host ${ip}.`,
           timestamp: formatNowTime(),
           isOwn: false,
         },
@@ -573,6 +613,8 @@ export default function App() {
       return;
     }
     const modeAtSend = shareTransport;
+    setShareTransferDirection('Sending');
+    setShareTransferLabel(`${fileToSend.name} (${fileToSend.sizeLabel})`);
     setShareProgress(15);
     const interval = window.setInterval(() => {
       setShareProgress((prev) => {
@@ -580,6 +622,7 @@ export default function App() {
         if (prev >= 100) {
           window.clearInterval(interval);
           setShareProgress(null);
+          setShareTransferDirection(null);
           const record: ShareTransferRecord = {
             id: `tr-${Date.now()}`,
             fileName: fileToSend.name,
@@ -631,9 +674,30 @@ export default function App() {
         ) : (
           <button
             type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="rounded-full p-1 transition hover:bg-black/10"
-            aria-label="Open navigation drawer"
+            onPointerDown={(e) => {
+              menuSwipeStartY.current = e.clientY;
+              menuSwipeTriggered.current = false;
+            }}
+            onPointerUp={(e) => {
+              if (
+                menuSwipeStartY.current !== null &&
+                menuSwipeStartY.current - e.clientY > 24
+              ) {
+                menuSwipeTriggered.current = true;
+                toggleActiveAppQuick();
+              }
+              menuSwipeStartY.current = null;
+            }}
+            onClick={() => {
+              if (menuSwipeTriggered.current) {
+                menuSwipeTriggered.current = false;
+                return;
+              }
+              setDrawerOpen(true);
+            }}
+            className="touch-none rounded-full p-1 transition hover:bg-black/10"
+            aria-label="Open navigation drawer or swipe up to switch apps"
+            title="Tap for menu • Swipe up to switch TChat / TShare"
           >
             <Menu className="h-7 w-7" />
           </button>
@@ -643,7 +707,7 @@ export default function App() {
           <span className="text-[20px] font-bold leading-tight">
             {activeTab === 'chat' && activeThread
               ? activeThread.title
-              : activeTab === 'share'
+              : activeApp === 'tshare'
                 ? 'TShare'
                 : 'TChat'}
           </span>
@@ -833,199 +897,248 @@ export default function App() {
           </section>
         )}
 
-        {/* TAB 2: CONNECTIONS */}
+        {/* TAB 2: TCHAT CONNECTIONS (REDESIGNED) */}
         {activeTab === 'connections' && (
-          <section className="h-full overflow-y-auto p-3 pb-24">
-            <div className="mx-auto flex max-w-3xl flex-col gap-3">
-              {/* IP / Router Info Card */}
+          <section className="h-full overflow-y-auto px-3 pt-2 pb-24">
+            <div className="mx-auto flex max-w-3xl flex-col gap-3.5">
+              {/* 1. STATUS CARD */}
               <div
-                className="rounded-2xl p-4 shadow-sm"
+                className="flex items-center justify-between rounded-2xl p-4 shadow-md"
                 style={{
                   backgroundColor: 'var(--surface-variant)',
-                  border: '1px solid var(--border-subtle)',
+                  border: isDarkTheme ? 'none' : '1px solid var(--border-subtle)',
                 }}
               >
-                <div className="flex items-center justify-between">
-                  <span
-                    className="text-sm"
-                    style={{ color: 'var(--text-secondary)' }}
-                  >
+                <div className="min-w-0 flex-1">
+                  <div className="text-[16px] font-bold leading-snug">
                     Status: {connectionStatus}
-                  </span>
+                  </div>
+                  <div className="mt-2 text-[15px] font-bold text-[#5972F6]">
+                    Your IP: {myIp}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRefreshIp}
+                  aria-label="Refresh IP and Status"
+                  className="ml-3 rounded-full p-2 text-[#8937E8] transition hover:bg-black/5 active:rotate-90"
+                >
+                  <RefreshCw className="h-6 w-6" />
+                </button>
+              </div>
+
+              {/* 2. HOST CARD */}
+              <div
+                className="rounded-2xl p-4 shadow-md"
+                style={{
+                  backgroundColor: 'var(--surface-variant)',
+                  border: isDarkTheme ? 'none' : '1px solid var(--border-subtle)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setConnHostModalOpen(true)}
+                  className="h-12 w-full rounded-full bg-[#8937E8] text-sm font-bold uppercase tracking-wider text-white shadow-md transition hover:brightness-110"
+                >
+                  {connHostingMode ? `HOSTING (${connHostingMode})` : 'HOST'}
+                </button>
+              </div>
+
+              {/* 3. SCANNER + DISCOVERED DEVICES CARD */}
+              <div
+                className="rounded-2xl p-4 shadow-md"
+                style={{
+                  backgroundColor: 'var(--surface-variant)',
+                  border: isDarkTheme ? 'none' : '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="text-[16px] font-bold">Scanner</div>
+
+                <div className="mt-3.5 grid grid-cols-3 gap-2.5">
                   <button
                     type="button"
-                    onClick={handleRefreshIp}
-                    aria-label="Refresh IP"
-                    className="rounded-full p-1 text-[#8A2BE2] transition hover:bg-[#8A2BE2]/15"
+                    disabled={connScanning}
+                    onClick={() => handleConnScan('Local Network')}
+                    className="flex aspect-square flex-col items-center justify-center rounded-[15px] border p-2 text-center transition hover:brightness-110 disabled:opacity-60"
+                    style={{
+                      backgroundColor: 'var(--surface-elevated)',
+                      borderColor:
+                        connScanMethod === 'Local Network'
+                          ? '#8937E8'
+                          : 'var(--border-subtle)',
+                    }}
                   >
-                    <RefreshCw className="h-5 w-5" />
+                    <Monitor className="h-6 w-6 text-[#9E63F5]" />
+                    <span className="mt-2.5 text-[12px] font-bold leading-tight">
+                      Scan Local
+                      <br />
+                      Network
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={connScanning}
+                    onClick={() => handleConnScan('AP Hotspot')}
+                    className="flex aspect-square flex-col items-center justify-center rounded-[15px] border p-2 text-center transition hover:brightness-110 disabled:opacity-60"
+                    style={{
+                      backgroundColor: 'var(--surface-elevated)',
+                      borderColor:
+                        connScanMethod === 'AP Hotspot'
+                          ? '#8937E8'
+                          : 'var(--border-subtle)',
+                    }}
+                  >
+                    <Wifi className="h-6 w-6 text-[#9E63F5]" />
+                    <span className="mt-2.5 text-[12px] font-bold leading-tight">
+                      Scan AP
+                      <br />
+                      Hotspot
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={connScanning}
+                    onClick={() => handleConnScan('Bluetooth')}
+                    className="flex aspect-square flex-col items-center justify-center rounded-[15px] border p-2 text-center transition hover:brightness-110 disabled:opacity-60"
+                    style={{
+                      backgroundColor: 'var(--surface-elevated)',
+                      borderColor:
+                        connScanMethod === 'Bluetooth'
+                          ? '#8937E8'
+                          : 'var(--border-subtle)',
+                    }}
+                  >
+                    <Bluetooth className="h-6 w-6 text-[#9E63F5]" />
+                    <span className="mt-2.5 text-[12px] font-bold leading-tight">
+                      Scan
+                      <br />
+                      Bluetooth
+                    </span>
                   </button>
                 </div>
-                <div className="mt-1.5 text-[15px] font-bold text-[#4A90E2]">
-                  Your IP: {myIp}
+
+                {/* Discovered Devices Section */}
+                <div
+                  className="mt-4 border-t pt-4"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-[16px] font-bold">
+                        Discovered Devices
+                      </div>
+                      <div
+                        className="mt-0.5 text-xs"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {connScanning
+                          ? 'Searching...'
+                          : connDevices.length === 0
+                            ? 'No devices yet'
+                            : `${connDevices.length} ${connDevices.length === 1 ? 'device' : 'devices'} found`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={connScanning}
+                      onClick={() => handleConnScan(connScanMethod)}
+                      aria-label="Rescan devices"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border transition hover:brightness-110 disabled:opacity-45"
+                      style={{
+                        backgroundColor: 'var(--surface-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      <RefreshCw
+                        className={`h-4 w-4 ${connScanning ? 'animate-spin' : ''}`}
+                      />
+                    </button>
+                  </div>
+
+                  {connScanning && (
+                    <div
+                      className="mb-2.5 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs"
+                      style={{
+                        backgroundColor: 'var(--inner-box)',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#8937E8]/30 border-t-[#8937E8]" />
+                      <span>Scanning {connScanMethod}...</span>
+                    </div>
+                  )}
+
+                  {!connScanning && connDevices.length === 0 && (
+                    <div
+                      className="flex flex-col items-center gap-1 rounded-[13px] border border-dashed px-3 py-5 text-center"
+                      style={{
+                        backgroundColor: 'var(--inner-box)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      <span className="text-sm font-semibold">
+                        No devices found yet
+                      </span>
+                      <span
+                        className="max-w-[240px] text-[11px]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Choose a scan method above to look for nearby devices.
+                      </span>
+                    </div>
+                  )}
+
+                  {connDevices.length > 0 && (
+                    <div className="flex flex-col gap-2.5">
+                      {connDevices.map((dev) => (
+                        <div
+                          key={dev.id}
+                          className="flex items-center gap-3 rounded-[13px] border p-2.5"
+                          style={{
+                            backgroundColor: 'var(--surface-elevated)',
+                            borderColor: 'var(--border-subtle)',
+                          }}
+                        >
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[#8937E8]/15 text-[#9E63F5]">
+                            {dev.kind === 'bluetooth' ? (
+                              <Bluetooth className="h-5 w-5" />
+                            ) : (
+                              <Monitor className="h-5 w-5" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-[13px] font-semibold">
+                              {dev.name}
+                            </div>
+                            <div
+                              className="truncate text-[11px]"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {dev.signal} · {dev.address}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleConnectPeer(dev)}
+                            className="shrink-0 rounded-full bg-[#8937E8] px-3.5 py-2 text-[11px] font-bold text-white transition active:scale-95"
+                          >
+                            {dev.connected ? 'Open Chat' : 'Connect'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* Local Router Devices Card */}
+              {/* 4. TARGET HOST IP CARD */}
               <div
-                className="rounded-2xl p-4 shadow-sm"
+                className="rounded-2xl p-4 shadow-md"
                 style={{
                   backgroundColor: 'var(--surface-variant)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setWifiExpanded((v) => !v)}
-                  className="flex w-full items-center justify-between text-left"
-                >
-                  <span className="text-[15px] font-bold">
-                    Local Network Devices
-                  </span>
-                  {wifiExpanded ? (
-                    <ChevronUp className="h-5 w-5" />
-                  ) : (
-                    <ChevronDown className="h-5 w-5" />
-                  )}
-                </button>
-
-                {wifiExpanded && (
-                  <div className="mt-3">
-                    <button
-                      type="button"
-                      onClick={handleScanWifi}
-                      disabled={wifiScanning}
-                      className="w-full rounded-xl bg-[#8A2BE2] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-60"
-                    >
-                      {wifiScanning
-                        ? 'Scanning Local Network...'
-                        : 'Scan Local Network'}
-                    </button>
-
-                    {discoveredWifi.length > 0 && (
-                      <div className="mt-3 flex flex-col gap-2">
-                        {discoveredWifi.map((dev) => (
-                          <div
-                            key={dev.id}
-                            className="flex items-center justify-between rounded-xl p-2.5"
-                            style={{
-                              backgroundColor: 'var(--surface)',
-                              border: '1px solid var(--border-subtle)',
-                            }}
-                          >
-                            <div>
-                              <div className="text-sm font-semibold">
-                                {dev.name}
-                              </div>
-                              <div
-                                className="text-xs"
-                                style={{ color: 'var(--text-muted)' }}
-                              >
-                                {dev.address} • {dev.signal}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleConnectPeer(dev)}
-                              className="rounded-lg bg-[#4A90E2] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110"
-                            >
-                              {dev.connected ? 'Open Chat' : 'Connect'}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Bluetooth Devices Card */}
-              <div
-                className="rounded-2xl p-4 shadow-sm"
-                style={{
-                  backgroundColor: 'var(--surface-variant)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setBtExpanded((v) => !v)}
-                  className="flex w-full items-center justify-between text-left"
-                >
-                  <span className="text-[15px] font-bold">
-                    Bluetooth Devices
-                  </span>
-                  {btExpanded ? (
-                    <ChevronUp className="h-5 w-5" />
-                  ) : (
-                    <ChevronDown className="h-5 w-5" />
-                  )}
-                </button>
-
-                {btExpanded && (
-                  <div className="mt-3 flex flex-col gap-2">
-                    <button
-                      type="button"
-                      onClick={handleToggleBtHost}
-                      className={`w-full rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 ${
-                        btHostActive ? 'bg-[#4A90E2]' : 'bg-[#8A2BE2]'
-                      }`}
-                    >
-                      {btHostActive ? 'STOP BT HOST' : 'START BT HOST'}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleScanBt}
-                      disabled={btScanning}
-                      className="w-full rounded-xl bg-[#8A2BE2]/85 px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-60"
-                    >
-                      {btScanning ? 'SCANNING BT DEVICES...' : 'SCAN BT DEVICES'}
-                    </button>
-
-                    {discoveredBt.length > 0 && (
-                      <div className="mt-1 flex flex-col gap-2">
-                        {discoveredBt.map((dev) => (
-                          <div
-                            key={dev.id}
-                            className="flex items-center justify-between rounded-xl p-2.5"
-                            style={{
-                              backgroundColor: 'var(--surface)',
-                              border: '1px solid var(--border-subtle)',
-                            }}
-                          >
-                            <div>
-                              <div className="text-sm font-semibold">
-                                {dev.name}
-                              </div>
-                              <div
-                                className="text-xs"
-                                style={{ color: 'var(--text-muted)' }}
-                              >
-                                {dev.address} • {dev.signal}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleConnectPeer(dev)}
-                              className="rounded-lg bg-[#4A90E2] px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110"
-                            >
-                              {dev.connected ? 'Open Chat' : 'Connect'}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Manual IP Connection Card */}
-              <div
-                className="rounded-2xl p-4 shadow-sm"
-                style={{
-                  backgroundColor: 'var(--surface-variant)',
-                  border: '1px solid var(--border-subtle)',
+                  border: isDarkTheme ? 'none' : '1px solid var(--border-subtle)',
                 }}
               >
                 <input
@@ -1033,28 +1146,16 @@ export default function App() {
                   value={targetIp}
                   onChange={(e) => setTargetIp(e.target.value)}
                   placeholder="Target Host IP Address"
-                  className="w-full border-b bg-transparent px-1 py-2 text-sm outline-none focus:border-[#8A2BE2]"
+                  className="w-full border-b bg-transparent pb-3 text-[16px] outline-none transition focus:border-[#8937E8]"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 />
-
-                <div className="mt-3 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={handleHostTcp}
-                    className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 ${
-                      tcpHosting ? 'bg-[#4A90E2]' : 'bg-[#8A2BE2]'
-                    }`}
-                  >
-                    {tcpHosting ? 'Hosting TCP' : 'Host TCP'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConnectIp}
-                    className="flex-1 rounded-xl bg-[#4A90E2] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110"
-                  >
-                    Connect IP
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleConnectIp}
+                  className="mt-3.5 h-12 w-full rounded-full bg-[#8937E8] text-[15px] font-bold text-white shadow-md transition hover:brightness-110"
+                >
+                  Connect IP
+                </button>
               </div>
             </div>
           </section>
@@ -1348,6 +1449,13 @@ export default function App() {
                   })}
                 </div>
               </div>
+
+              <div
+                className="py-2 text-center text-xs"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                TChat Suite • Version 1.32.0
+              </div>
             </div>
           </section>
         )}
@@ -1581,39 +1689,41 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* Active Transfer Box (only when a file or progress is active) */}
-                    {(selectedShareFile || shareProgress !== null) && (
+                    {/* Active Transfer Box (shown for both Sending and Receiving progress) */}
+                    {(selectedShareFile || shareProgress !== null || shareTransferDirection) && (
                       <div
                         className="rounded-xl p-3 text-xs"
-                        style={{
-                          backgroundColor: isDarkTheme
-                            ? '#171128'
-                            : 'var(--surface)',
-                        }}
+                        style={{ backgroundColor: 'var(--inner-box)' }}
                       >
                         <div className="font-semibold">
-                          {selectedShareFile
-                            ? `Selected: ${selectedShareFile.name} (${selectedShareFile.sizeLabel})`
-                            : 'Transferring...'}
+                          {shareTransferDirection === 'Receiving'
+                            ? `Receiving: ${shareTransferLabel}`
+                            : selectedShareFile
+                              ? `Selected: ${selectedShareFile.name} (${selectedShareFile.sizeLabel})`
+                              : 'Transferring...'}
                         </div>
                         <div className="mt-1 text-[#5972F6]">
-                          Target: {shareTargetPeer || shareManualIp.trim() || 'Not selected'}
+                          {shareTransferDirection === 'Receiving'
+                            ? `Receiving via ${shareTransport} • ${shareProgress ?? 0}%`
+                            : `Target: ${shareTargetPeer || shareManualIp.trim() || 'Not selected'}`}
                         </div>
                         {shareProgress !== null && (
-                          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-black/30">
+                          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-black/25">
                             <div
                               className="h-full bg-[#8937E8] transition-all"
                               style={{ width: `${shareProgress}%` }}
                             />
                           </div>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => handleSendShareFile()}
-                          className="mt-2.5 w-full rounded-full bg-[#8937E8] px-4 py-2 text-xs font-bold text-white transition hover:brightness-110"
-                        >
-                          Send Selected File Now
-                        </button>
+                        {selectedShareFile && shareTransferDirection !== 'Receiving' && (
+                          <button
+                            type="button"
+                            onClick={() => handleSendShareFile()}
+                            className="mt-2.5 w-full rounded-full bg-[#8937E8] px-4 py-2 text-xs font-bold text-white transition hover:brightness-110"
+                          >
+                            Send Selected File Now
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -1716,7 +1826,7 @@ export default function App() {
         )}
       </main>
 
-      {/* FLOATING PILL BOTTOM NAVIGATION DOCK (54dp height, #222438, 27dp radius) */}
+      {/* FLOATING PILL BOTTOM NAVIGATION DOCK (TShare shows Home + Settings only; TChat shows Home + Connections + Settings) */}
       <nav
         aria-label="Primary Navigation"
         className="pointer-events-none fixed bottom-4 left-0 right-0 z-20 flex justify-center"
@@ -1727,46 +1837,67 @@ export default function App() {
         >
           <button
             type="button"
-            onClick={() => switchTab('home')}
-            aria-label="Spaces and Home"
-            className={`flex h-[38px] w-[72px] items-center justify-center rounded-full transition ${
-              activeTab === 'home' || activeTab === 'chat'
-                ? 'bg-[#8A2BE2] text-white'
-                : 'text-[#CCCCCC] hover:text-white'
+            onClick={() =>
+              switchTab(activeApp === 'tshare' ? 'share' : 'home')
+            }
+            aria-label={activeApp === 'tshare' ? 'TShare Home' : 'Spaces and Home'}
+            className={`flex h-[38px] w-[76px] items-center justify-center rounded-full transition ${
+              activeApp === 'tshare'
+                ? activeTab === 'share'
+                  ? 'bg-[#8937E8] text-white'
+                  : ''
+                : activeTab === 'home' || activeTab === 'chat'
+                  ? 'bg-[#8937E8] text-white'
+                  : ''
             }`}
+            style={
+              (activeApp === 'tshare' && activeTab === 'share') ||
+              (activeApp === 'tchat' &&
+                (activeTab === 'home' || activeTab === 'chat'))
+                ? undefined
+                : { color: 'var(--dock-inactive)' }
+            }
           >
             <Compass className="h-[22px] w-[22px]" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => switchTab('connections')}
-            aria-label="Connections"
-            className={`flex h-[38px] w-[72px] items-center justify-center rounded-full transition ${
-              activeTab === 'connections' || activeTab === 'share'
-                ? 'bg-[#8A2BE2] text-white'
-                : 'text-[#CCCCCC] hover:text-white'
-            }`}
-          >
-            <Share2 className="h-[22px] w-[22px]" />
-          </button>
+          {activeApp === 'tchat' && (
+            <button
+              type="button"
+              onClick={() => switchTab('connections')}
+              aria-label="Connections"
+              className={`flex h-[38px] w-[76px] items-center justify-center rounded-full transition ${
+                activeTab === 'connections' ? 'bg-[#8937E8] text-white' : ''
+              }`}
+              style={
+                activeTab === 'connections'
+                  ? undefined
+                  : { color: 'var(--dock-inactive)' }
+              }
+            >
+              <Share2 className="h-[22px] w-[22px]" />
+            </button>
+          )}
 
           <button
             type="button"
             onClick={() => switchTab('settings')}
             aria-label="Settings"
-            className={`flex h-[38px] w-[72px] items-center justify-center rounded-full transition ${
-              activeTab === 'settings'
-                ? 'bg-[#8A2BE2] text-white'
-                : 'text-[#CCCCCC] hover:text-white'
+            className={`flex h-[38px] w-[76px] items-center justify-center rounded-full transition ${
+              activeTab === 'settings' ? 'bg-[#8937E8] text-white' : ''
             }`}
+            style={
+              activeTab === 'settings'
+                ? undefined
+                : { color: 'var(--dock-inactive)' }
+            }
           >
             <Settings className="h-[22px] w-[22px]" />
           </button>
         </div>
       </nav>
 
-      {/* LEFT SIDEBAR DRAWER MENU (280dp) */}
+      {/* LEFT SIDEBAR DRAWER MENU (ONLY TCHAT & TSHARE) */}
       {drawerOpen && (
         <div className="fixed inset-0 z-40 flex">
           <div
@@ -1781,7 +1912,7 @@ export default function App() {
             }}
           >
             <div className="mt-6 text-2xl font-bold">TChat</div>
-            <div className="mt-1 text-[13px] font-medium text-[#8A2BE2]">
+            <div className="mt-1 text-[13px] font-medium text-[#8937E8]">
               Logged in as: {username}
             </div>
 
@@ -1798,56 +1929,43 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={() => switchTab('home')}
-              className={`rounded-lg p-3 text-left text-base font-bold transition hover:bg-[#8A2BE2]/15 ${
-                activeTab !== 'share' ? 'text-[#8A2BE2]' : ''
+              onClick={() => switchApp('tchat')}
+              className={`rounded-lg p-3.5 text-left text-base font-bold transition hover:bg-[#8937E8]/15 ${
+                activeApp === 'tchat' ? 'text-[#8937E8]' : ''
               }`}
             >
               💬 TChat
             </button>
             <button
               type="button"
-              onClick={() => switchTab('share')}
-              className={`rounded-lg p-3 text-left text-base font-bold transition hover:bg-[#8A2BE2]/15 ${
-                activeTab === 'share' ? 'text-[#8A2BE2]' : ''
+              onClick={() => switchApp('tshare')}
+              className={`mt-1 rounded-lg p-3.5 text-left text-base font-bold transition hover:bg-[#8937E8]/15 ${
+                activeApp === 'tshare' ? 'text-[#8937E8]' : ''
               }`}
             >
               📤 TShare (Nearby Files)
             </button>
 
-            <div
-              className="my-3 h-px w-full"
-              style={{ backgroundColor: 'var(--border-subtle)' }}
-            />
-
-            <button
-              type="button"
-              onClick={() => switchTab('home')}
-              className="rounded-lg p-3 text-left text-[15px] transition hover:bg-[#8A2BE2]/15"
+            <p
+              className="mt-2.5 px-3.5 text-[11px]"
+              style={{ color: 'var(--text-muted)' }}
             >
-              🏠 Spaces &amp; Home
-            </button>
-            <button
-              type="button"
-              onClick={() => switchTab('connections')}
-              className="rounded-lg p-3 text-left text-[15px] transition hover:bg-[#8A2BE2]/15"
-            >
-              📡 Local &amp; BT Connections
-            </button>
-            <button
-              type="button"
-              onClick={() => switchTab('settings')}
-              className="rounded-lg p-3 text-left text-[15px] transition hover:bg-[#8A2BE2]/15"
-            >
-              ⚙️ App Settings
-            </button>
+              Tip: Swipe up on the top-left menu button to switch apps.
+            </p>
 
             <div className="flex-1" />
+
+            <div
+              className="mb-2 text-center text-[11px]"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              v1.32.0
+            </div>
 
             <button
               type="button"
               onClick={handleSignOut}
-              className="w-full rounded-xl bg-[#8A2BE2] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110"
+              className="w-full rounded-xl bg-[#8937E8] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110"
             >
               Sign Out
             </button>
@@ -2003,6 +2121,126 @@ export default function App() {
               Close
             </button>
           </div>
+        </div>
+      )}
+
+      {/* TCHAT HOST OPTIONS MODAL */}
+      {connHostModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-5"
+          onClick={() => setConnHostModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl"
+            style={{
+              backgroundColor: 'var(--surface-elevated)',
+              borderColor: 'var(--border-subtle)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-[17px] font-bold">Host Connection Over:</h3>
+              <button
+                type="button"
+                onClick={() => setConnHostModalOpen(false)}
+                className="rounded p-1 hover:bg-black/10"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p
+              className="mt-1 mb-4 text-[13px]"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Choose how you want to host TChat.
+            </p>
+
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleConnStartHost('Local Wi-Fi')}
+                className="flex items-center gap-3 rounded-xl border p-3.5 text-left text-sm font-semibold transition hover:border-[#8937E8]"
+                style={{
+                  backgroundColor: 'var(--surface-variant)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <Monitor className="h-5 w-5 text-[#9E63F5]" />
+                <span>Local WiFi</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleConnStartHost('AP Hotspot')}
+                className="flex items-center gap-3 rounded-xl border p-3.5 text-left text-sm font-semibold transition hover:border-[#8937E8]"
+                style={{
+                  backgroundColor: 'var(--surface-variant)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <Wifi className="h-5 w-5 text-[#9E63F5]" />
+                <span>AP Hotspot</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleConnStartHost('Bluetooth')}
+                className="flex items-center gap-3 rounded-xl border p-3.5 text-left text-sm font-semibold transition hover:border-[#8937E8]"
+                style={{
+                  backgroundColor: 'var(--surface-variant)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <Bluetooth className="h-5 w-5 text-[#9E63F5]" />
+                <span>Bluetooth</span>
+              </button>
+
+              {connHostingMode && (
+                <button
+                  type="button"
+                  onClick={() => handleConnStartHost(null)}
+                  className="mt-1 rounded-full bg-red-500/15 py-2.5 text-xs font-bold text-red-400 transition hover:bg-red-500/25"
+                >
+                  Stop Active Host ({connHostingMode})
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setConnHostModalOpen(false)}
+              className="mt-4 w-full rounded-full py-2.5 text-[13px] font-semibold"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* INTRO SPLASH OVERLAY (~1.65s smooth fade/scale) */}
+      {splashVisible && (
+        <div
+          onClick={() => setSplashVisible(false)}
+          className={`fixed inset-0 z-50 flex flex-col items-center justify-center p-8 transition-opacity duration-400 ${
+            splashFading ? 'opacity-0' : 'opacity-100'
+          }`}
+          style={{
+            backgroundColor: 'var(--surface)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <div className="flex h-24 w-24 items-center justify-center rounded-3xl bg-[#8937E8] text-white shadow-2xl shadow-[#8937E8]/40">
+            <MessageSquare className="h-12 w-12" />
+          </div>
+          <div className="mt-5 text-3xl font-bold tracking-tight">TChat</div>
+          <div
+            className="mt-1.5 text-sm"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            Nearby Chat &amp; Direct File Share
+          </div>
+          <div className="mt-6 text-xs font-bold text-[#8937E8]">v1.32.0</div>
         </div>
       )}
     </div>

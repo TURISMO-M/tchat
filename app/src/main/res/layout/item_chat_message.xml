@@ -11,7 +11,7 @@
         android:id="@+id/cardMessageBubble"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        app:cardBackgroundColor="#26283E"
+        app:cardBackgroundColor="@color/tchat_bubble_peer"
         app:cardCornerRadius="16dp"
         app:cardElevation="2dp">
 
@@ -27,7 +27,7 @@
                 android:id="@+id/tvMsgSender"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="#4A90E2"
+                android:textColor="@color/tchat_blue"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -36,10 +36,10 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:background="#2E2E42"
+                android:background="@color/tchat_reply_bg"
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="4dp"
-                android:textColor="#CCCCCC"
+                android:textColor="@color/tchat_text_secondary"
                 android:textSize="11sp"
                 android:visibility="gone" />
 
@@ -48,7 +48,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/tchat_text_primary"
                 android:textSize="14sp" />
 
             <TextView
@@ -57,7 +57,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
                 android:layout_marginTop="4dp"
-                android:textColor="#BBBBCC"
+                android:textColor="@color/tchat_text_muted"
                 android:textSize="10sp" />
         </LinearLayout>
     </androidx.cardview.widget.CardView>

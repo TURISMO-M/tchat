@@ -1,35 +1,41 @@
 @import "tailwindcss";
 
 :root {
-  --surface: #f5f5fa;
+  --surface: #f5f4fa;
   --surface-variant: #ffffff;
+  --surface-elevated: #f0ecf9;
   --primary-container: #eae4fb;
   --on-primary-container: #1f1638;
-  --text-primary: #141522;
-  --text-secondary: #55576b;
-  --text-muted: #77798c;
-  --border-subtle: #dcdce8;
-  --accent-purple: #8a2be2;
-  --accent-blue: #4a90e2;
-  --dock-bg: #222438;
-  --reply-bg: #e4e4f2;
-  --bubble-peer: #e9eaf4;
+  --text-primary: #181424;
+  --text-secondary: #555068;
+  --text-muted: #7a748e;
+  --border-subtle: #d0c9e2;
+  --accent-purple: #8937e8;
+  --accent-blue: #5972f6;
+  --dock-bg: #eae4fb;
+  --dock-inactive: #5c5670;
+  --reply-bg: #e4e0f2;
+  --bubble-peer: #eae8f4;
+  --inner-box: #f6f4fc;
 }
 
 .theme-dark {
-  --surface: #12131f;
-  --surface-variant: #1d1e30;
-  --primary-container: #1e1c33;
-  --on-primary-container: #ffffff;
-  --text-primary: #ffffff;
-  --text-secondary: #cccccc;
-  --text-muted: #888888;
-  --border-subtle: #333344;
-  --accent-purple: #8a2be2;
-  --accent-blue: #4a90e2;
-  --dock-bg: #222438;
+  --surface: #140f23;
+  --surface-variant: #211936;
+  --surface-elevated: #271e40;
+  --primary-container: #140f23;
+  --on-primary-container: #f3effc;
+  --text-primary: #f3effc;
+  --text-secondary: #b6aecb;
+  --text-muted: #8c83a6;
+  --border-subtle: #5a5270;
+  --accent-purple: #8937e8;
+  --accent-blue: #5972f6;
+  --dock-bg: #271e40;
+  --dock-inactive: #968db0;
   --reply-bg: #2e2e42;
   --bubble-peer: #26283e;
+  --inner-box: #171128;
 }
 
 html,

@@ -4,9 +4,9 @@
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorSecondary">@color/tchat_blue</item>
         <item name="colorSurface">@color/tchat_surface</item>
-        <item name="colorOnSurface">#FFFFFF</item>
+        <item name="colorOnSurface">@color/tchat_text_primary</item>
         <item name="colorSurfaceVariant">@color/tchat_surface_variant</item>
-        <item name="colorOnSurfaceVariant">#CCCCCC</item>
+        <item name="colorOnSurfaceVariant">@color/tchat_text_secondary</item>
         <item name="colorPrimaryContainer">@color/tchat_primary_container</item>
         <item name="colorOnPrimaryContainer">@color/tchat_on_primary_container</item>
         <item name="android:statusBarColor">@color/tchat_primary_container</item>
