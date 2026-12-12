@@ -1,11 +1,12 @@
-import { ChatThread, DiscoveredDevice } from '../types';
+import { BrowserFileItem, ChatThread, DiscoveredDevice } from '../types';
 
 export const INITIAL_THREADS: ChatThread[] = [];
 
 export const MOCK_WIFI_DEVICES: DiscoveredDevice[] = [
   {
     id: 'wifi-1',
-    name: 'Pixel-8-Pro (TChat)',
+    name: 'Alex',
+    peerUsername: 'Alex',
     address: '192.168.0.104',
     kind: 'wifi',
     signal: 'Strong (-48 dBm)',
@@ -13,7 +14,8 @@ export const MOCK_WIFI_DEVICES: DiscoveredDevice[] = [
   },
   {
     id: 'wifi-2',
-    name: 'Workstation-Node',
+    name: 'Sam',
+    peerUsername: 'Sam',
     address: '192.168.0.118',
     kind: 'wifi',
     signal: 'Good (-61 dBm)',
@@ -22,6 +24,7 @@ export const MOCK_WIFI_DEVICES: DiscoveredDevice[] = [
   {
     id: 'wifi-3',
     name: 'Tablet-Relay',
+    peerUsername: 'Tablet-Relay',
     address: '192.168.0.142',
     kind: 'wifi',
     signal: 'Fair (-73 dBm)',
@@ -32,7 +35,8 @@ export const MOCK_WIFI_DEVICES: DiscoveredDevice[] = [
 export const MOCK_BT_DEVICES: DiscoveredDevice[] = [
   {
     id: 'bt-1',
-    name: 'Galaxy S24 (TChat BT)',
+    name: 'Alex',
+    peerUsername: 'Alex',
     address: 'A4:83:E7:21:9C:04',
     kind: 'bluetooth',
     signal: '-52 dBm',
@@ -41,9 +45,128 @@ export const MOCK_BT_DEVICES: DiscoveredDevice[] = [
   {
     id: 'bt-2',
     name: 'Nothing Phone (2)',
+    peerUsername: 'Sam',
     address: '7C:2A:31:5B:10:8F',
     kind: 'bluetooth',
     signal: '-67 dBm',
     connected: false,
+  },
+];
+
+export const MOCK_FOLDERS: string[] = [
+  '/storage/emulated/0/Download',
+  '/storage/emulated/0/Download/TShare',
+  '/storage/emulated/0/DCIM',
+  '/storage/emulated/0/Movies',
+  '/storage/emulated/0/Music',
+  '/storage/emulated/0/Documents',
+];
+
+export const MOCK_BROWSER_FILES: BrowserFileItem[] = [
+  {
+    id: 'app-tchat',
+    name: 'TChat_v1.33.0.apk',
+    subtitle: 'com.turismo.tchat • 6.8 MB',
+    sizeBytes: 6_800_000,
+    sizeLabel: '6.8 MB',
+    category: 'APPS',
+    folderPath: '/storage/emulated/0/Download',
+    isRecent: true,
+  },
+  {
+    id: 'app-trebedit',
+    name: 'TrebEdit.apk',
+    subtitle: 'com.teejay.trebedit • 20.4 MB',
+    sizeBytes: 20_400_000,
+    sizeLabel: '20.4 MB',
+    category: 'APPS',
+    folderPath: '/storage/emulated/0/Download',
+    isRecent: true,
+  },
+  {
+    id: 'app-share',
+    name: 'TShare_Helper.apk',
+    subtitle: 'com.turismo.helper • 4.2 MB',
+    sizeBytes: 4_200_000,
+    sizeLabel: '4.2 MB',
+    category: 'APPS',
+    folderPath: '/storage/emulated/0/Download/TShare',
+  },
+  {
+    id: 'photo-1',
+    name: 'IMG_20261212_Sunset.jpg',
+    subtitle: 'Photo • 3.4 MB',
+    sizeBytes: 3_400_000,
+    sizeLabel: '3.4 MB',
+    category: 'PHOTOS',
+    folderPath: '/storage/emulated/0/DCIM',
+    isRecent: true,
+  },
+  {
+    id: 'photo-2',
+    name: 'Screenshot_Layout.png',
+    subtitle: 'Photo • 1.2 MB',
+    sizeBytes: 1_200_000,
+    sizeLabel: '1.2 MB',
+    category: 'PHOTOS',
+    folderPath: '/storage/emulated/0/DCIM',
+    isRecent: true,
+  },
+  {
+    id: 'video-1',
+    name: 'Roadtrip_Clip_4K.mp4',
+    subtitle: 'Video • 48.5 MB',
+    sizeBytes: 48_500_000,
+    sizeLabel: '48.5 MB',
+    category: 'VIDEOS',
+    folderPath: '/storage/emulated/0/Movies',
+    isRecent: true,
+  },
+  {
+    id: 'video-2',
+    name: 'App_Demo_Recording.mp4',
+    subtitle: 'Video • 14.1 MB',
+    sizeBytes: 14_100_000,
+    sizeLabel: '14.1 MB',
+    category: 'VIDEOS',
+    folderPath: '/storage/emulated/0/Movies',
+  },
+  {
+    id: 'music-1',
+    name: 'Ambient_Drift.mp3',
+    subtitle: 'Audio • 7.8 MB',
+    sizeBytes: 7_800_000,
+    sizeLabel: '7.8 MB',
+    category: 'MUSIC',
+    folderPath: '/storage/emulated/0/Music',
+  },
+  {
+    id: 'music-2',
+    name: 'Synthwave_Night.flac',
+    subtitle: 'Audio • 26.3 MB',
+    sizeBytes: 26_300_000,
+    sizeLabel: '26.3 MB',
+    category: 'MUSIC',
+    folderPath: '/storage/emulated/0/Music',
+  },
+  {
+    id: 'file-1',
+    name: 'Project_Specs_v1.33.pdf',
+    subtitle: 'Document • 1.9 MB',
+    sizeBytes: 1_900_000,
+    sizeLabel: '1.9 MB',
+    category: 'FILES',
+    folderPath: '/storage/emulated/0/Documents',
+    isRecent: true,
+  },
+  {
+    id: 'file-2',
+    name: 'Received_Backup.zip',
+    subtitle: 'TShare Downloads • 12.6 MB',
+    sizeBytes: 12_600_000,
+    sizeLabel: '12.6 MB',
+    category: 'FILES',
+    folderPath: '/storage/emulated/0/Download/TShare',
+    isRecent: true,
   },
 ];

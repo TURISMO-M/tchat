@@ -1,10 +1,51 @@
-export type TabId = 'home' | 'connections' | 'chat' | 'settings' | 'share';
+export type TabId =
+  | 'home'
+  | 'connections'
+  | 'chat'
+  | 'settings'
+  | 'share'
+  | 'share_method'
+  | 'share_browser'
+  | 'share_scan'
+  | 'share_radar'
+  | 'share_transfer';
 
 export type ThemeMode = 'system' | 'dark' | 'light';
 
 export type ConnectionMode = 'Space' | 'Local Wi-Fi' | 'Bluetooth' | 'TCP IP';
 
-export type ShareTransportMode = 'LAN / Wi-Fi' | 'AP Hotspot' | 'Bluetooth';
+export type ShareTransportMode =
+  | 'Local Network'
+  | 'Join Hotspot'
+  | 'AP Hotspot'
+  | 'Bluetooth';
+
+export type BrowserCategory =
+  | 'RECENT'
+  | 'FILES'
+  | 'VIDEOS'
+  | 'APPS'
+  | 'PHOTOS'
+  | 'MUSIC'
+  | 'FOLDERS';
+
+export interface BrowserFileItem {
+  id: string;
+  name: string;
+  subtitle: string;
+  sizeBytes: number;
+  sizeLabel: string;
+  category: Exclude<BrowserCategory, 'RECENT' | 'FOLDERS'>;
+  folderPath: string;
+  isRecent?: boolean;
+}
+
+export interface ShareBatchFile {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  sizeLabel: string;
+}
 
 export interface ShareTransferRecord {
   id: string;
@@ -14,6 +55,7 @@ export interface ShareTransferRecord {
   transport: ShareTransportMode;
   peerName: string;
   timestamp: string;
+  savedPath?: string;
 }
 
 export interface MessageAttachment {
@@ -42,6 +84,8 @@ export interface ChatThread {
   title: string;
   mode: ConnectionMode;
   endpoint?: string;
+  peerUsername?: string;
+  isTemp?: boolean;
   unreadCount: number;
   messages: ChatMessage[];
 }
@@ -49,6 +93,7 @@ export interface ChatThread {
 export interface DiscoveredDevice {
   id: string;
   name: string;
+  peerUsername?: string;
   address: string;
   kind: 'wifi' | 'bluetooth';
   signal: string;

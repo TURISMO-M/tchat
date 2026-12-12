@@ -11,9 +11,10 @@ data class ChatMessage(
 
 data class ChatThread(
     val id: String,
-    val title: String,
+    var title: String,
     var mode: String,
-    val endpoint: String? = null,
+    var endpoint: String? = null,
+    var peerUsername: String? = null,
     val isTemp: Boolean = false,
     val messages: MutableList<ChatMessage> = mutableListOf()
 )

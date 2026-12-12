@@ -11,8 +11,8 @@ android {
         applicationId = "com.turismo.tchat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 132
-        versionName = "1.32.0"
+        versionCode = 133
+        versionName = "1.33.0"
     }
 
     buildTypes {
@@ -42,4 +42,6 @@ dependencies {
     implementation("androidx.drawerlayout:drawerlayout:1.2.0")
     implementation("androidx.cardview:cardview:1.0.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("com.google.zxing:core:3.5.3")
 }

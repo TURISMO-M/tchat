@@ -1,6 +1,9 @@
 package com.turismo.tchat
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.bluetooth.BluetoothAdapter
@@ -8,11 +11,15 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
+import android.content.BroadcastReceiver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.net.wifi.WifiManager
@@ -24,11 +31,14 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -41,27 +51,35 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.appcompat.widget.SwitchCompat
 import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.documentfile.provider.DocumentFile
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.io.PrintWriter
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -70,7 +88,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
 class MainActivity : AppCompatActivity() {
@@ -79,10 +99,14 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS_NAME = "tchat_prefs"
         private const val KEY_USERNAME = "username"
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_SHARE_SAVE_URI = "share_save_tree_uri"
+        private const val KEY_SHARE_SAVE_LABEL = "share_save_label"
+        private const val KEY_SHARE_AUTO_ACCEPT = "share_auto_accept"
         private const val STATE_ACTIVE_APP = "state_active_app"
         private const val STATE_CURRENT_TAB = "state_current_tab"
         private const val TCP_PORT = 8888
         private const val SHARE_PORT = 8889
+        private const val DISCOVERY_UDP_PORT = 8890
         private val BT_UUID: UUID = UUID.fromString("8ce255c0-200a-11e0-ac64-0800200c9a66")
         private val BT_SHARE_UUID: UUID = UUID.fromString("9fa364d0-200a-11e0-ac64-0800200c9a66")
         private const val BT_APP_NAME = "TChatBT"
@@ -90,10 +114,29 @@ class MainActivity : AppCompatActivity() {
         private const val PROTO_PROBE = "TCHAT_PROBE"
         private const val PROTO_HELLO_PREFIX = "TCHAT_HELLO|"
         private const val PROTO_MSG_PREFIX = "TCHAT_MSG|"
+        private const val TSHARE_BATCH_MAGIC = "TSHARE_BATCH_V2"
+        private const val UDP_DISCOVER_TCHAT = "TCHAT_DISCOVER_V1"
+        private const val UDP_DISCOVER_TSHARE = "TSHARE_DISCOVER_V1"
+        private const val UDP_HERE_TCHAT_PREFIX = "TCHAT_HERE|"
+        private const val UDP_HERE_TSHARE_PREFIX = "TSHARE_HERE|"
     }
 
     private enum class ActiveApp { TCHAT, TSHARE }
-    private enum class Tab { HOME, CONNECTIONS, CHAT, SETTINGS, SHARE }
+
+    private enum class Tab {
+        HOME,
+        CONNECTIONS,
+        CHAT,
+        SETTINGS,
+        SHARE,
+        SHARE_METHOD,
+        SHARE_BROWSER,
+        SHARE_SCAN_PEER,
+        SHARE_RECEIVE_RADAR,
+        SHARE_TRANSFER
+    }
+
+    private enum class MethodPurpose { SEND, RECEIVE }
 
     private data class ConnDiscoveredDevice(
         val name: String,
@@ -111,6 +154,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var drawerLayout: DrawerLayout
     private lateinit var mainRootLayout: View
     private lateinit var headerBar: View
+    private lateinit var btnHeaderBack: ImageView
     private lateinit var tvHeaderTitle: TextView
     private lateinit var drawerMenu: View
     private lateinit var bottomFloatingDock: View
@@ -130,12 +174,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var layoutChatTab: View
     private lateinit var layoutSettingsTab: ScrollView
     private lateinit var layoutShareTab: ScrollView
+    private lateinit var layoutShareMethodPage: ScrollView
+    private lateinit var layoutShareBrowserPage: View
+    private lateinit var layoutShareScanPeerPage: ScrollView
+    private lateinit var layoutShareReceiveRadarPage: ScrollView
+    private lateinit var layoutShareTransferPage: ScrollView
 
     // Home Tab
     private lateinit var rvGlobalChats: LinearLayout
     private lateinit var fabNewChat: FloatingActionButton
 
-    // Connections Tab (Redesigned)
+    // Connections Tab (TChat)
     private lateinit var tvStatus: TextView
     private lateinit var btnRefreshIp: ImageView
     private lateinit var tvMyIp: TextView
@@ -162,7 +211,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etMessage: EditText
     private lateinit var btnSend: ImageView
 
-    // Settings Tab
+    // Settings Tab (TChat + TShare)
+    private lateinit var cardTChatSettings: View
+    private lateinit var cardTShareSettings: View
     private lateinit var btnGoogleSignIn: Button
     private lateinit var layoutUsernameView: View
     private lateinit var tvUsername: TextView
@@ -172,11 +223,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnSaveUsername: Button
     private lateinit var btnCancelEdit: Button
     private lateinit var btnSaveProfile: Button
+    private lateinit var tvShareSavePath: TextView
+    private lateinit var btnShareChangePath: Button
+    private lateinit var btnShareResetPath: Button
+    private lateinit var etShareDeviceName: EditText
+    private lateinit var btnShareSaveDeviceName: Button
+    private lateinit var switchShareAutoAccept: SwitchCompat
+    private lateinit var btnShareAllFilesAccess: Button
+    private lateinit var btnShareClearHistory: Button
     private lateinit var btnThemeSystem: Button
     private lateinit var btnThemeDark: Button
     private lateinit var btnThemeLight: Button
 
-    // TShare Tab
+    // TShare Home
     private lateinit var tvShareStatus: TextView
     private lateinit var tvShareEndpoint: TextView
     private lateinit var btnShareRefreshIp: ImageView
@@ -202,6 +261,74 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnShareSendFile: Button
     private var shareScannerExpanded = true
 
+    // TShare Subpage A: Send / Receive Method Picker
+    private lateinit var tvShareMethodTitle: TextView
+    private lateinit var tvShareMethodSubtitle: TextView
+    private lateinit var btnMethodLan: View
+    private lateinit var btnMethodHotspot: View
+    private lateinit var btnMethodBluetooth: View
+    private lateinit var tvMethodLanDesc: TextView
+    private lateinit var tvMethodHotspotLabel: TextView
+    private lateinit var tvMethodHotspotDesc: TextView
+    private lateinit var tvMethodBtDesc: TextView
+
+    // TShare Subpage B: In-App File Browser
+    private lateinit var etBrowserSearch: EditText
+    private lateinit var btnBrowserSystemPicker: Button
+    private lateinit var layoutBrowserAllFilesBanner: View
+    private lateinit var btnBrowserGrantAllFiles: Button
+    private lateinit var tabBrowserRecent: TextView
+    private lateinit var tabBrowserFiles: TextView
+    private lateinit var tabBrowserVideos: TextView
+    private lateinit var tabBrowserApps: TextView
+    private lateinit var tabBrowserPhotos: TextView
+    private lateinit var tabBrowserMusic: TextView
+    private lateinit var tabBrowserFolders: TextView
+    private lateinit var layoutBrowserFolderBar: View
+    private lateinit var btnBrowserFolderUp: Button
+    private lateinit var tvBrowserFolderPath: TextView
+    private lateinit var progressBrowserLoading: ProgressBar
+    private lateinit var tvBrowserEmpty: TextView
+    private lateinit var containerBrowserItems: LinearLayout
+    private lateinit var tvBrowserSelectedCount: TextView
+    private lateinit var btnBrowserClearSel: Button
+    private lateinit var btnBrowserNext: Button
+
+    // TShare Subpage C: Scan Receiver Page
+    private lateinit var tvScanPeerTitle: TextView
+    private lateinit var tvScanPeerSub: TextView
+    private lateinit var btnScanPeerRescan: ImageView
+    private lateinit var btnScanPeerWifiSettings: Button
+    private lateinit var layoutScanPeerProgress: View
+    private lateinit var tvScanPeerProgressText: TextView
+    private lateinit var containerScanPeerList: LinearLayout
+    private lateinit var etScanPeerManualIp: EditText
+    private lateinit var btnScanPeerConnectIp: Button
+
+    // TShare Subpage D: Receive Radar Page
+    private lateinit var tvRadarStatus: TextView
+    private lateinit var tvRadarMethodSub: TextView
+    private lateinit var radarRingOuter: View
+    private lateinit var radarRingInner: View
+    private lateinit var tvRadarAvatarText: TextView
+    private lateinit var tvRadarCredentials: TextView
+    private lateinit var btnRadarToggleQr: Button
+    private lateinit var imgRadarQr: ImageView
+    private lateinit var btnRadarBtDiscoverable: Button
+    private lateinit var btnRadarStopReceive: Button
+
+    // TShare Subpage E: Dedicated Transfer Page
+    private lateinit var tvTransferPageTitle: TextView
+    private lateinit var tvTransferPagePeer: TextView
+    private lateinit var tvTransferBatchCounter: TextView
+    private lateinit var tvTransferFileName: TextView
+    private lateinit var progressTransferPage: ProgressBar
+    private lateinit var tvTransferSpeed: TextView
+    private lateinit var tvTransferPercent: TextView
+    private lateinit var tvTransferDetail: TextView
+    private lateinit var containerTransferQueue: LinearLayout
+    private lateinit var btnTransferAction: Button
+
     // Bottom Dock & Drawer
     private lateinit var navHomeBtn: LinearLayout
     private lateinit var navHomeIcon: ImageView
@@ -225,8 +352,6 @@ class MainActivity : AppCompatActivity() {
     private var replyingTo: ChatMessage? = null
     private lateinit var messageAdapter: ChatMessageAdapter
     private var lastConnScanMethod = "Local Network"
-    private var connHostModeLabel: String? = null
-    private var isConnScanning = false
 
     // TChat Networking State
     @Volatile
@@ -244,12 +369,34 @@ class MainActivity : AppCompatActivity() {
     private var activeBtWriter: PrintWriter? = null
     private var connHotspotReservation: WifiManager.LocalOnlyHotspotReservation? = null
 
+    // UDP Beacon State
+    @Volatile
+    private var udpBeaconSocket: DatagramSocket? = null
+    @Volatile
+    private var udpBeaconActive = false
+
+    // Bluetooth Discovery & Auto-Enable State
+    private var pendingBtAction: (() -> Unit)? = null
+    private val liveBtDevices = linkedMapOf<String, BluetoothDevice>()
+    private var btScanTargetIsShare = false
+    private var btDiscoveryReceiverRegistered = false
+
     // TShare State
     private var shareTransport = ShareTransport.LAN
-    private var selectedShareUri: Uri? = null
-    private var selectedShareFileName: String? = null
-    private var selectedShareFileSize: Long = 0L
+    private var methodPurpose = MethodPurpose.SEND
+    private var browserOpenedFromFilesBtn = false
+    private var browserCategory = BrowserCategory.RECENT
+    private var browserCurrentFolder: File = Environment.getExternalStorageDirectory()
+    private var browserSearchQuery = ""
+    private var allBrowserEntries = listOf<BrowserEntry>()
+    private val selectedBatchMap = linkedMapOf<String, ShareBatchFile>()
+
+    private var customSaveTreeUri: String? = null
+    private var customSaveLabel: String = "Downloads/TShare"
+    private var shareAutoAccept: Boolean = true
+
     private var targetShareIp: String? = null
+    private var targetSharePeerLabel: String? = null
     private var targetShareBtDevice: BluetoothDevice? = null
     private val shareHistory = mutableListOf<ShareTransferItem>()
 
@@ -257,9 +404,52 @@ class MainActivity : AppCompatActivity() {
     private var shareTcpServerSocket: ServerSocket? = null
     @Volatile
     private var shareBtServerSocket: BluetoothServerSocket? = null
+    @Volatile
+    private var activeTransferSocket: Socket? = null
+    @Volatile
+    private var activeTransferBtSocket: BluetoothSocket? = null
+    @Volatile
+    private var transferInProgress = false
+    @Volatile
+    private var cancelTransferRequested = false
     private var localHotspotReservation: WifiManager.LocalOnlyHotspotReservation? = null
+    private var currentHotspotSsid: String? = null
+    private var currentHotspotPass: String? = null
 
+    private var radarOuterAnimator: ObjectAnimator? = null
+    private var radarInnerAnimator: ObjectAnimator? = null
+    private var radarQrVisible = false
     private var bannerHideRunnable: Runnable? = null
+
+    private val btDiscoveryReceiver = object : BroadcastReceiver() {
+        @SuppressLint("MissingPermission")
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                BluetoothDevice.ACTION_FOUND -> {
+                    val dev: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    }
+                    if (dev != null) {
+                        liveBtDevices[dev.address] = dev
+                        mainHandler.post { refreshBtDiscoveryUi() }
+                    }
+                }
+                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                    mainHandler.post {
+                        if (currentTab == Tab.SHARE_SCAN_PEER && shareTransport == ShareTransport.BLUETOOTH) {
+                            layoutScanPeerProgress.visibility = View.GONE
+                        }
+                        if (currentTab == Tab.CONNECTIONS && lastConnScanMethod == "Bluetooth") {
+                            layoutConnScanProgress.visibility = View.GONE
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private val attachmentPicker = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -270,22 +460,52 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val shareFilePicker = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            selectedShareUri = uri
-            selectedShareFileName = getFileDisplayName(uri)
-            selectedShareFileSize = getFileSize(uri)
-            layoutShareTransferBox.visibility = View.VISIBLE
-            btnShareSendFile.visibility = View.VISIBLE
-            tvShareSelectedFile.text =
-                "Selected: $selectedShareFileName (${formatFileSize(selectedShareFileSize)})"
-            if (targetShareIp != null || targetShareBtDevice != null) {
-                sendSelectedShareFile()
-            } else {
-                showBanner("TShare", "File selected — scan a peer or enter Target IP below")
+    private val shareSystemPicker = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            for (u in uris) {
+                val id = "uri_${u}"
+                selectedBatchMap[id] = ShareBatchFile(
+                    id = id,
+                    fileName = getFileDisplayName(u),
+                    sizeBytes = getFileSize(u),
+                    uri = u
+                )
             }
+            updateBrowserSelectionBar()
+            renderBrowserEntries()
+            if (browserOpenedFromFilesBtn) {
+                browserOpenedFromFilesBtn = false
+                openMethodPicker(MethodPurpose.SEND)
+            } else {
+                openScanPeerPage()
+            }
+        }
+    }
+
+    private val savePathTreePicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
+            val folderName = DocumentFile.fromTreeUri(this, treeUri)?.name
+                ?: treeUri.lastPathSegment
+                ?: "Custom Folder"
+            customSaveTreeUri = treeUri.toString()
+            customSaveLabel = "Custom: $folderName"
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_SHARE_SAVE_URI, customSaveTreeUri)
+                .putString(KEY_SHARE_SAVE_LABEL, customSaveLabel)
+                .apply()
+            updateShareSettingsUi()
+            showBanner("Save Path Updated", "Received files will save to $customSaveLabel")
         }
     }
 
@@ -294,9 +514,37 @@ class MainActivity : AppCompatActivity() {
     ) { results ->
         val allGranted = results.values.all { it }
         if (allGranted) {
-            showBanner("Permissions", "Granted — ready for Bluetooth / Hotspot")
+            val action = pendingBtAction
+            pendingBtAction = null
+            if (action != null) {
+                action.invoke()
+            } else {
+                showBanner("Permissions", "Granted — ready for Bluetooth / Hotspot")
+            }
         } else {
+            pendingBtAction = null
             showBanner("Permissions", "Permission required for nearby radio features")
+        }
+    }
+
+    private val mediaPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        if (currentTab == Tab.SHARE_BROWSER) {
+            loadBrowserCategory(browserCategory)
+        }
+    }
+
+    private val btEnableLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (getBtAdapter()?.isEnabled == true) {
+            val action = pendingBtAction
+            pendingBtAction = null
+            action?.invoke()
+        } else {
+            pendingBtAction = null
+            showBanner("Bluetooth", "Bluetooth must be enabled for Bluetooth mode")
         }
     }
 
@@ -316,6 +564,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         username = prefs.getString(KEY_USERNAME, "User") ?: "User"
+        customSaveTreeUri = prefs.getString(KEY_SHARE_SAVE_URI, null)
+        customSaveLabel = prefs.getString(KEY_SHARE_SAVE_LABEL, "Downloads/TShare") ?: "Downloads/TShare"
+        shareAutoAccept = prefs.getBoolean(KEY_SHARE_AUTO_ACCEPT, true)
 
         if (savedInstanceState != null) {
             val savedApp = savedInstanceState.getString(STATE_ACTIVE_APP)
@@ -329,9 +580,11 @@ class MainActivity : AppCompatActivity() {
         seedInitialThreads()
         setupListeners()
         setupBackNavigation()
+        registerBtReceiver()
         refreshIpDisplay()
         renderChatsList()
         updateShareModeUi()
+        updateShareSettingsUi()
         updateUserDisplay()
         updateThemeButtonsUi()
         switchTab(currentTab)
@@ -343,10 +596,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        updateShareSettingsUi()
+        if (currentTab == Tab.SHARE_BROWSER) {
+            updateAllFilesBannerVisibility()
+            loadBrowserCategory(browserCategory)
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_ACTIVE_APP, activeApp.name)
-        outState.putString(STATE_CURRENT_TAB, currentTab.name)
+        val safeTab = when (currentTab) {
+            Tab.SHARE_METHOD, Tab.SHARE_BROWSER, Tab.SHARE_SCAN_PEER, Tab.SHARE_RECEIVE_RADAR, Tab.SHARE_TRANSFER -> Tab.SHARE
+            else -> currentTab
+        }
+        outState.putString(STATE_CURRENT_TAB, safeTab.name)
+    }
+
+    private fun registerBtReceiver() {
+        if (btDiscoveryReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+        }
+        ContextCompat.registerReceiver(this, btDiscoveryReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        btDiscoveryReceiverRegistered = true
     }
 
     private fun playIntroSplash() {
@@ -380,6 +656,7 @@ class MainActivity : AppCompatActivity() {
         drawerLayout = findViewById(R.id.drawerLayout)
         mainRootLayout = findViewById(R.id.mainRootLayout)
         headerBar = findViewById(R.id.headerBar)
+        btnHeaderBack = findViewById(R.id.btnHeaderBack)
         tvHeaderTitle = findViewById(R.id.tvHeaderTitle)
         drawerMenu = findViewById(R.id.drawerMenu)
         bottomFloatingDock = findViewById(R.id.bottomFloatingDock)
@@ -398,6 +675,11 @@ class MainActivity : AppCompatActivity() {
         layoutChatTab = findViewById(R.id.layoutChatTab)
         layoutSettingsTab = findViewById(R.id.layoutSettingsTab)
         layoutShareTab = findViewById(R.id.layoutShareTab)
+        layoutShareMethodPage = findViewById(R.id.layoutShareMethodPage)
+        layoutShareBrowserPage = findViewById(R.id.layoutShareBrowserPage)
+        layoutShareScanPeerPage = findViewById(R.id.layoutShareScanPeerPage)
+        layoutShareReceiveRadarPage = findViewById(R.id.layoutShareReceiveRadarPage)
+        layoutShareTransferPage = findViewById(R.id.layoutShareTransferPage)
 
         rvGlobalChats = findViewById(R.id.rvGlobalChats)
         fabNewChat = findViewById(R.id.fabNewChat)
@@ -427,6 +709,8 @@ class MainActivity : AppCompatActivity() {
         etMessage = findViewById(R.id.etMessage)
         btnSend = findViewById(R.id.btnSend)
 
+        cardTChatSettings = findViewById(R.id.cardTChatSettings)
+        cardTShareSettings = findViewById(R.id.cardTShareSettings)
         btnGoogleSignIn = findViewById(R.id.btnGoogleSignIn)
         layoutUsernameView = findViewById(R.id.layoutUsernameView)
         tvUsername = findViewById(R.id.tvUsername)
@@ -436,6 +720,14 @@ class MainActivity : AppCompatActivity() {
         btnSaveUsername = findViewById(R.id.btnSaveUsername)
         btnCancelEdit = findViewById(R.id.btnCancelEdit)
         btnSaveProfile = findViewById(R.id.btnSaveProfile)
+        tvShareSavePath = findViewById(R.id.tvShareSavePath)
+        btnShareChangePath = findViewById(R.id.btnShareChangePath)
+        btnShareResetPath = findViewById(R.id.btnShareResetPath)
+        etShareDeviceName = findViewById(R.id.etShareDeviceName)
+        btnShareSaveDeviceName = findViewById(R.id.btnShareSaveDeviceName)
+        switchShareAutoAccept = findViewById(R.id.switchShareAutoAccept)
+        btnShareAllFilesAccess = findViewById(R.id.btnShareAllFilesAccess)
+        btnShareClearHistory = findViewById(R.id.btnShareClearHistory)
         btnThemeSystem = findViewById(R.id.btnThemeSystem)
         btnThemeDark = findViewById(R.id.btnThemeDark)
         btnThemeLight = findViewById(R.id.btnThemeLight)
@@ -464,6 +756,75 @@ class MainActivity : AppCompatActivity() {
         progressShareTransfer = findViewById(R.id.progressShareTransfer)
         btnShareSendFile = findViewById(R.id.btnShareSendFile)
 
+        // Subpage A: Method Picker
+        tvShareMethodTitle = findViewById(R.id.tvShareMethodTitle)
+        tvShareMethodSubtitle = findViewById(R.id.tvShareMethodSubtitle)
+        btnMethodLan = findViewById(R.id.btnMethodLan)
+        btnMethodHotspot = findViewById(R.id.btnMethodHotspot)
+        btnMethodBluetooth = findViewById(R.id.btnMethodBluetooth)
+        tvMethodLanDesc = findViewById(R.id.tvMethodLanDesc)
+        tvMethodHotspotLabel = findViewById(R.id.tvMethodHotspotLabel)
+        tvMethodHotspotDesc = findViewById(R.id.tvMethodHotspotDesc)
+        tvMethodBtDesc = findViewById(R.id.tvMethodBtDesc)
+
+        // Subpage B: File Browser
+        etBrowserSearch = findViewById(R.id.etBrowserSearch)
+        btnBrowserSystemPicker = findViewById(R.id.btnBrowserSystemPicker)
+        layoutBrowserAllFilesBanner = findViewById(R.id.layoutBrowserAllFilesBanner)
+        btnBrowserGrantAllFiles = findViewById(R.id.btnBrowserGrantAllFiles)
+        tabBrowserRecent = findViewById(R.id.tabBrowserRecent)
+        tabBrowserFiles = findViewById(R.id.tabBrowserFiles)
+        tabBrowserVideos = findViewById(R.id.tabBrowserVideos)
+        tabBrowserApps = findViewById(R.id.tabBrowserApps)
+        tabBrowserPhotos = findViewById(R.id.tabBrowserPhotos)
+        tabBrowserMusic = findViewById(R.id.tabBrowserMusic)
+        tabBrowserFolders = findViewById(R.id.tabBrowserFolders)
+        layoutBrowserFolderBar = findViewById(R.id.layoutBrowserFolderBar)
+        btnBrowserFolderUp = findViewById(R.id.btnBrowserFolderUp)
+        tvBrowserFolderPath = findViewById(R.id.tvBrowserFolderPath)
+        progressBrowserLoading = findViewById(R.id.progressBrowserLoading)
+        tvBrowserEmpty = findViewById(R.id.tvBrowserEmpty)
+        containerBrowserItems = findViewById(R.id.containerBrowserItems)
+        tvBrowserSelectedCount = findViewById(R.id.tvBrowserSelectedCount)
+        btnBrowserClearSel = findViewById(R.id.btnBrowserClearSel)
+        btnBrowserNext = findViewById(R.id.btnBrowserNext)
+
+        // Subpage C: Scan Peer Page
+        tvScanPeerTitle = findViewById(R.id.tvScanPeerTitle)
+        tvScanPeerSub = findViewById(R.id.tvScanPeerSub)
+        btnScanPeerRescan = findViewById(R.id.btnScanPeerRescan)
+        btnScanPeerWifiSettings = findViewById(R.id.btnScanPeerWifiSettings)
+        layoutScanPeerProgress = findViewById(R.id.layoutScanPeerProgress)
+        tvScanPeerProgressText = findViewById(R.id.tvScanPeerProgressText)
+        containerScanPeerList = findViewById(R.id.containerScanPeerList)
+        etScanPeerManualIp = findViewById(R.id.etScanPeerManualIp)
+        btnScanPeerConnectIp = findViewById(R.id.btnScanPeerConnectIp)
+
+        // Subpage D: Receive Radar Page
+        tvRadarStatus = findViewById(R.id.tvRadarStatus)
+        tvRadarMethodSub = findViewById(R.id.tvRadarMethodSub)
+        radarRingOuter = findViewById(R.id.radarRingOuter)
+        radarRingInner = findViewById(R.id.radarRingInner)
+        tvRadarAvatarText = findViewById(R.id.tvRadarAvatarText)
+        tvRadarCredentials = findViewById(R.id.tvRadarCredentials)
+        btnRadarToggleQr = findViewById(R.id.btnRadarToggleQr)
+        imgRadarQr = findViewById(R.id.imgRadarQr)
+        btnRadarBtDiscoverable = findViewById(R.id.btnRadarBtDiscoverable)
+        btnRadarStopReceive = findViewById(R.id.btnRadarStopReceive)
+
+        // Subpage E: Dedicated Transfer Page
+        tvTransferPageTitle = findViewById(R.id.tvTransferPageTitle)
+        tvTransferPagePeer = findViewById(R.id.tvTransferPagePeer)
+        tvTransferBatchCounter = findViewById(R.id.tvTransferBatchCounter)
+        tvTransferFileName = findViewById(R.id.tvTransferFileName)
+        progressTransferPage = findViewById(R.id.progressTransferPage)
+        tvTransferSpeed = findViewById(R.id.tvTransferSpeed)
+        tvTransferPercent = findViewById(R.id.tvTransferPercent)
+        tvTransferDetail = findViewById(R.id.tvTransferDetail)
+        containerTransferQueue = findViewById(R.id.containerTransferQueue)
+        btnTransferAction = findViewById(R.id.btnTransferAction)
+
+        // Dock & Drawer
         navHomeBtn = findViewById(R.id.navHomeBtn)
         navHomeIcon = findViewById(R.id.navHomeIcon)
         navConnectionsBtn = findViewById(R.id.navConnectionsBtn)
@@ -504,14 +865,19 @@ class MainActivity : AppCompatActivity() {
             headerBar.setPadding(dp12, sysBars.top, dp12, 0)
 
             mainRootLayout.setPadding(sysBars.left, 0, sysBars.right, bottomInset)
-            bottomFloatingDock.visibility =
-                if (ime.bottom > sysBars.bottom && currentTab == Tab.CHAT) View.GONE else View.VISIBLE
+            updateDockVisibility(ime.bottom > sysBars.bottom)
 
             drawerMenu.setPadding(dp16 + sysBars.left, dp16 + sysBars.top, dp16, dp16 + sysBars.bottom)
 
             windowInsets
         }
         ViewCompat.requestApplyInsets(drawerLayout)
+    }
+
+    private fun updateDockVisibility(imeVisible: Boolean = false) {
+        val hideDock = currentTab == Tab.SHARE_BROWSER ||
+            (imeVisible && (currentTab == Tab.CHAT || currentTab == Tab.SHARE_SCAN_PEER))
+        bottomFloatingDock.visibility = if (hideDock) View.GONE else View.VISIBLE
     }
 
     private fun seedInitialThreads() {
@@ -555,6 +921,10 @@ class MainActivity : AppCompatActivity() {
             drawerLayout.openDrawer(GravityCompat.START)
         }
 
+        btnHeaderBack.setOnClickListener {
+            handleHeaderOrSystemBack()
+        }
+
         btnModeMenu.setOnClickListener { view ->
             val popup = PopupMenu(this, view)
             popup.menu.add("Space")
@@ -576,7 +946,7 @@ class MainActivity : AppCompatActivity() {
             cardInAppNotification.visibility = View.GONE
         }
 
-        // Bottom Dock (respects activeApp: TShare has only Home + Settings; TChat has Home + Connections + Settings)
+        // Bottom Dock
         navHomeBtn.setOnClickListener {
             if (activeApp == ActiveApp.TSHARE) switchTab(Tab.SHARE) else switchTab(Tab.HOME)
         }
@@ -587,7 +957,7 @@ class MainActivity : AppCompatActivity() {
             switchTab(Tab.SETTINGS)
         }
 
-        // Drawer Apps Only (TChat and TShare)
+        // Drawer Apps Only
         drawerAppTChat.setOnClickListener {
             drawerLayout.closeDrawer(GravityCompat.START)
             switchApp(ActiveApp.TCHAT)
@@ -622,8 +992,8 @@ class MainActivity : AppCompatActivity() {
             scanConnLocalNetwork("Local Wi-Fi")
         }
         btnConnScanHotspotTile.setOnClickListener {
-            lastConnScanMethod = "AP Hotspot"
-            scanConnLocalNetwork("AP Hotspot")
+            lastConnScanMethod = "Join Hotspot"
+            scanConnLocalNetwork("Join Hotspot")
         }
         btnConnScanBtTile.setOnClickListener {
             lastConnScanMethod = "Bluetooth"
@@ -632,7 +1002,7 @@ class MainActivity : AppCompatActivity() {
         btnConnRescan.setOnClickListener {
             when (lastConnScanMethod) {
                 "Bluetooth" -> scanConnBluetoothDevices()
-                "AP Hotspot" -> scanConnLocalNetwork("AP Hotspot")
+                "Join Hotspot" -> scanConnLocalNetwork("Join Hotspot")
                 else -> scanConnLocalNetwork("Local Wi-Fi")
             }
         }
@@ -661,22 +1031,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // TShare Tab
+        // TShare Home Quick Actions (Dedicated Pages!)
         btnShareRefreshIp.setOnClickListener {
             updateShareModeUi()
             showBanner("TShare", "Refreshed status and IP")
         }
         btnShareQuickSend.setOnClickListener {
-            shareFilePicker.launch(arrayOf("*/*"))
+            browserOpenedFromFilesBtn = false
+            openMethodPicker(MethodPurpose.SEND)
         }
         btnShareQuickReceive.setOnClickListener {
-            toggleShareTcpReceiver()
-            if (hasBluetoothPermissions() && getBtAdapter()?.isEnabled == true) {
-                toggleShareBtReceiver()
-            }
+            openMethodPicker(MethodPurpose.RECEIVE)
         }
         btnShareQuickFiles.setOnClickListener {
-            showShareFilesDialog()
+            browserOpenedFromFilesBtn = true
+            openInAppBrowser(BrowserCategory.FILES)
         }
         headerExpandShareScanner.setOnClickListener {
             shareScannerExpanded = !shareScannerExpanded
@@ -686,38 +1055,148 @@ class MainActivity : AppCompatActivity() {
         btnScanLanTile.setOnClickListener {
             shareTransport = ShareTransport.LAN
             updateShareModeUi()
-            scanShareLanPeers()
+            scanShareLanPeers(intoScanPage = false)
         }
         btnScanHotspotTile.setOnClickListener {
             shareTransport = ShareTransport.HOTSPOT
             updateShareModeUi()
-            scanShareLanPeers()
+            scanShareLanPeers(intoScanPage = false)
         }
         btnScanBtTile.setOnClickListener {
             shareTransport = ShareTransport.BLUETOOTH
             updateShareModeUi()
-            scanShareBluetoothPeers()
+            scanShareBluetoothPeers(intoScanPage = false)
         }
-        btnShareHotspotToggle.setOnClickListener { toggleApHotspot() }
+        btnShareHotspotToggle.setOnClickListener { toggleApHotspot(openRadarOnStart = false) }
         btnShareUseIp.setOnClickListener {
             val ip = etShareTargetIp.text.toString().trim()
             if (ip.isEmpty()) {
                 showBanner("TShare", "Enter a Target Host IP Address")
             } else {
                 targetShareIp = ip
+                targetSharePeerLabel = ip
                 targetShareBtDevice = null
-                layoutShareTransferBox.visibility = View.VISIBLE
-                btnShareSendFile.visibility = if (selectedShareUri != null) View.VISIBLE else View.GONE
-                tvShareTargetPeer.text = "Target: $ip:$SHARE_PORT (${shareTransport.label})"
-                updateShareModeUi()
-                if (selectedShareUri != null) {
-                    sendSelectedShareFile()
+                if (selectedBatchMap.isNotEmpty()) {
+                    startSendBatchToCurrentTarget()
                 } else {
-                    showBanner("TShare", "Target IP set to $ip — tap Send to pick a file")
+                    browserOpenedFromFilesBtn = false
+                    openInAppBrowser(BrowserCategory.RECENT)
                 }
             }
         }
-        btnShareSendFile.setOnClickListener { sendSelectedShareFile() }
+        btnShareSendFile.setOnClickListener {
+            if (selectedBatchMap.isNotEmpty()) {
+                startSendBatchToCurrentTarget()
+            } else {
+                browserOpenedFromFilesBtn = false
+                openMethodPicker(MethodPurpose.SEND)
+            }
+        }
+
+        // TShare Subpage A: Method Picker
+        btnMethodLan.setOnClickListener {
+            onShareMethodSelected(ShareTransport.LAN)
+        }
+        btnMethodHotspot.setOnClickListener {
+            onShareMethodSelected(ShareTransport.HOTSPOT)
+        }
+        btnMethodBluetooth.setOnClickListener {
+            onShareMethodSelected(ShareTransport.BLUETOOTH)
+        }
+
+        // TShare Subpage B: File Browser
+        etBrowserSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                browserSearchQuery = s?.toString()?.trim() ?: ""
+                renderBrowserEntries()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        btnBrowserSystemPicker.setOnClickListener {
+            shareSystemPicker.launch(arrayOf("*/*"))
+        }
+        btnBrowserGrantAllFiles.setOnClickListener {
+            requestAllFilesAccess()
+        }
+        tabBrowserRecent.setOnClickListener { selectBrowserCategory(BrowserCategory.RECENT) }
+        tabBrowserFiles.setOnClickListener { selectBrowserCategory(BrowserCategory.FILES) }
+        tabBrowserVideos.setOnClickListener { selectBrowserCategory(BrowserCategory.VIDEOS) }
+        tabBrowserApps.setOnClickListener { selectBrowserCategory(BrowserCategory.APPS) }
+        tabBrowserPhotos.setOnClickListener { selectBrowserCategory(BrowserCategory.PHOTOS) }
+        tabBrowserMusic.setOnClickListener { selectBrowserCategory(BrowserCategory.MUSIC) }
+        tabBrowserFolders.setOnClickListener { selectBrowserCategory(BrowserCategory.FOLDERS) }
+        btnBrowserFolderUp.setOnClickListener {
+            val parent = browserCurrentFolder.parentFile
+            if (parent != null && parent.canRead()) {
+                browserCurrentFolder = parent
+                loadBrowserCategory(BrowserCategory.FOLDERS)
+            } else {
+                showBanner("Folders", "Already at top accessible folder")
+            }
+        }
+        btnBrowserClearSel.setOnClickListener {
+            selectedBatchMap.clear()
+            updateBrowserSelectionBar()
+            renderBrowserEntries()
+        }
+        btnBrowserNext.setOnClickListener {
+            if (selectedBatchMap.isEmpty()) {
+                showBanner("Select Files", "Tap at least one file or app to send")
+                return@setOnClickListener
+            }
+            if (browserOpenedFromFilesBtn) {
+                browserOpenedFromFilesBtn = false
+                openMethodPicker(MethodPurpose.SEND)
+            } else {
+                openScanPeerPage()
+            }
+        }
+
+        // TShare Subpage C: Scan Receiver Peer Page
+        btnScanPeerRescan.setOnClickListener {
+            runScanForScanPeerPage()
+        }
+        btnScanPeerWifiSettings.setOnClickListener {
+            try { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) } catch (_: Exception) {}
+        }
+        btnScanPeerConnectIp.setOnClickListener {
+            val ip = etScanPeerManualIp.text.toString().trim()
+            if (ip.isEmpty()) {
+                showBanner("TShare", "Enter Receiver IP address")
+            } else {
+                targetShareIp = ip
+                targetSharePeerLabel = ip
+                targetShareBtDevice = null
+                startSendBatchToCurrentTarget()
+            }
+        }
+
+        // TShare Subpage D: Receive Radar Page
+        btnRadarToggleQr.setOnClickListener {
+            radarQrVisible = !radarQrVisible
+            updateRadarQrUi()
+        }
+        btnRadarBtDiscoverable.setOnClickListener {
+            requestBtDiscoverable()
+        }
+        btnRadarStopReceive.setOnClickListener {
+            stopAllShareReceivers()
+            switchTab(Tab.SHARE)
+        }
+
+        // TShare Subpage E: Dedicated Transfer Page
+        btnTransferAction.setOnClickListener {
+            if (transferInProgress) {
+                cancelTransferRequested = true
+                try { activeTransferSocket?.close() } catch (_: Exception) {}
+                try { activeTransferBtSocket?.close() } catch (_: Exception) {}
+                btnTransferAction.text = "Done"
+                tvTransferDetail.text = "Cancelling transfer..."
+            } else {
+                switchTab(Tab.SHARE)
+            }
+        }
 
         // Settings Tab
         btnGoogleSignIn.setOnClickListener {
@@ -772,6 +1251,44 @@ class MainActivity : AppCompatActivity() {
             showBanner("Profile", "Profile saved")
         }
 
+        btnShareChangePath.setOnClickListener {
+            savePathTreePicker.launch(null)
+        }
+        btnShareResetPath.setOnClickListener {
+            customSaveTreeUri = null
+            customSaveLabel = "Downloads/TShare"
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_SHARE_SAVE_URI)
+                .putString(KEY_SHARE_SAVE_LABEL, customSaveLabel)
+                .apply()
+            updateShareSettingsUi()
+            showBanner("Save Path", "Reset to Downloads/TShare")
+        }
+        btnShareSaveDeviceName.setOnClickListener {
+            val updated = etShareDeviceName.text.toString().trim()
+            if (updated.isNotEmpty()) {
+                username = updated
+                updateUserDisplay()
+                saveProfilePrefs()
+                showBanner("Device Name", "Updated to $username")
+            }
+        }
+        switchShareAutoAccept.setOnCheckedChangeListener { _, isChecked ->
+            shareAutoAccept = isChecked
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_SHARE_AUTO_ACCEPT, shareAutoAccept)
+                .apply()
+        }
+        btnShareAllFilesAccess.setOnClickListener {
+            requestAllFilesAccess()
+        }
+        btnShareClearHistory.setOnClickListener {
+            shareHistory.clear()
+            showBanner("TShare", "Transfer history cleared")
+        }
+
         btnThemeSystem.setOnClickListener { setAndSaveTheme("system") }
         btnThemeDark.setOnClickListener { setAndSaveTheme("dark") }
         btnThemeLight.setOnClickListener { setAndSaveTheme("light") }
@@ -780,35 +1297,73 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                when {
-                    drawerLayout.isDrawerOpen(GravityCompat.START) -> {
-                        drawerLayout.closeDrawer(GravityCompat.START)
-                    }
-                    currentTab == Tab.CHAT -> {
-                        switchTab(Tab.HOME)
-                    }
-                    activeApp == ActiveApp.TSHARE && currentTab == Tab.SETTINGS -> {
-                        switchTab(Tab.SHARE)
-                    }
-                    activeApp == ActiveApp.TCHAT && (currentTab == Tab.CONNECTIONS || currentTab == Tab.SETTINGS) -> {
-                        switchTab(Tab.HOME)
-                    }
-                    else -> {
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
-                    }
+                if (!handleHeaderOrSystemBack()) {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
                 }
             }
         })
     }
 
+    private fun handleHeaderOrSystemBack(): Boolean {
+        return when {
+            drawerLayout.isDrawerOpen(GravityCompat.START) -> {
+                drawerLayout.closeDrawer(GravityCompat.START)
+                true
+            }
+            currentTab == Tab.CHAT -> {
+                switchTab(Tab.HOME)
+                true
+            }
+            currentTab == Tab.SHARE_METHOD -> {
+                switchTab(Tab.SHARE)
+                true
+            }
+            currentTab == Tab.SHARE_BROWSER -> {
+                if (browserOpenedFromFilesBtn) {
+                    browserOpenedFromFilesBtn = false
+                    switchTab(Tab.SHARE)
+                } else {
+                    openMethodPicker(MethodPurpose.SEND)
+                }
+                true
+            }
+            currentTab == Tab.SHARE_SCAN_PEER -> {
+                switchTab(Tab.SHARE_BROWSER)
+                true
+            }
+            currentTab == Tab.SHARE_RECEIVE_RADAR -> {
+                stopAllShareReceivers()
+                openMethodPicker(MethodPurpose.RECEIVE)
+                true
+            }
+            currentTab == Tab.SHARE_TRANSFER -> {
+                if (transferInProgress) {
+                    cancelTransferRequested = true
+                    try { activeTransferSocket?.close() } catch (_: Exception) {}
+                    try { activeTransferBtSocket?.close() } catch (_: Exception) {}
+                }
+                switchTab(Tab.SHARE)
+                true
+            }
+            activeApp == ActiveApp.TSHARE && currentTab == Tab.SETTINGS -> {
+                switchTab(Tab.SHARE)
+                true
+            }
+            activeApp == ActiveApp.TCHAT && (currentTab == Tab.CONNECTIONS || currentTab == Tab.SETTINGS) -> {
+                switchTab(Tab.HOME)
+                true
+            }
+            else -> false
+        }
+    }
+
+    // Quiet app switching (no in-app notification banner)
     private fun toggleActiveAppQuick() {
         if (activeApp == ActiveApp.TCHAT) {
             switchApp(ActiveApp.TSHARE)
-            showBanner("Switched App", "Opened TShare")
         } else {
             switchApp(ActiveApp.TCHAT)
-            showBanner("Switched App", "Opened TChat")
         }
     }
 
@@ -823,20 +1378,39 @@ class MainActivity : AppCompatActivity() {
 
     private fun switchTab(tab: Tab) {
         currentTab = tab
-        if (tab == Tab.SHARE) activeApp = ActiveApp.TSHARE
-        if (tab == Tab.HOME || tab == Tab.CONNECTIONS || tab == Tab.CHAT) activeApp = ActiveApp.TCHAT
+        if (tab == Tab.SHARE || tab == Tab.SHARE_METHOD || tab == Tab.SHARE_BROWSER ||
+            tab == Tab.SHARE_SCAN_PEER || tab == Tab.SHARE_RECEIVE_RADAR || tab == Tab.SHARE_TRANSFER
+        ) {
+            activeApp = ActiveApp.TSHARE
+        } else if (tab == Tab.HOME || tab == Tab.CONNECTIONS || tab == Tab.CHAT) {
+            activeApp = ActiveApp.TCHAT
+        }
 
         layoutHomeTab.visibility = if (tab == Tab.HOME) View.VISIBLE else View.GONE
         layoutConnectionsTab.visibility = if (tab == Tab.CONNECTIONS) View.VISIBLE else View.GONE
         layoutChatTab.visibility = if (tab == Tab.CHAT) View.VISIBLE else View.GONE
         layoutSettingsTab.visibility = if (tab == Tab.SETTINGS) View.VISIBLE else View.GONE
         layoutShareTab.visibility = if (tab == Tab.SHARE) View.VISIBLE else View.GONE
+        layoutShareMethodPage.visibility = if (tab == Tab.SHARE_METHOD) View.VISIBLE else View.GONE
+        layoutShareBrowserPage.visibility = if (tab == Tab.SHARE_BROWSER) View.VISIBLE else View.GONE
+        layoutShareScanPeerPage.visibility = if (tab == Tab.SHARE_SCAN_PEER) View.VISIBLE else View.GONE
+        layoutShareReceiveRadarPage.visibility = if (tab == Tab.SHARE_RECEIVE_RADAR) View.VISIBLE else View.GONE
+        layoutShareTransferPage.visibility = if (tab == Tab.SHARE_TRANSFER) View.VISIBLE else View.GONE
+
         btnModeMenu.visibility = if (tab == Tab.CHAT) View.VISIBLE else View.GONE
 
-        tvHeaderTitle.text = when {
-            tab == Tab.CHAT && activeThread != null -> activeThread!!.title
-            activeApp == ActiveApp.TSHARE -> "TShare"
-            else -> "TChat"
+        val showBackArrow = tab == Tab.CHAT || tab == Tab.SHARE_METHOD || tab == Tab.SHARE_BROWSER ||
+            tab == Tab.SHARE_SCAN_PEER || tab == Tab.SHARE_RECEIVE_RADAR || tab == Tab.SHARE_TRANSFER
+        btnHeaderBack.visibility = if (showBackArrow) View.VISIBLE else View.GONE
+
+        tvHeaderTitle.text = when (tab) {
+            Tab.CHAT -> activeThread?.title ?: "TChat"
+            Tab.SHARE_METHOD -> if (methodPurpose == MethodPurpose.SEND) "Send File" else "Receive File"
+            Tab.SHARE_BROWSER -> if (browserOpenedFromFilesBtn) "File Browser" else "Select Files"
+            Tab.SHARE_SCAN_PEER -> "Select Receiver"
+            Tab.SHARE_RECEIVE_RADAR -> "Receive"
+            Tab.SHARE_TRANSFER -> if (transferInProgress) "Transferring" else "Transfer"
+            else -> if (activeApp == ActiveApp.TSHARE) "TShare" else "TChat"
         }
 
         val purple = ContextCompat.getColor(this, R.color.tchat_purple)
@@ -844,11 +1418,20 @@ class MainActivity : AppCompatActivity() {
         drawerAppTChat.setTextColor(if (activeApp == ActiveApp.TCHAT) purple else normalText)
         drawerAppTShare.setTextColor(if (activeApp == ActiveApp.TSHARE) purple else normalText)
 
-        // TShare only has Home + Settings in the dock (no Connections tab!)
+        // Show TShare vs TChat settings card
+        cardTChatSettings.visibility = if (activeApp == ActiveApp.TCHAT) View.VISIBLE else View.GONE
+        cardTShareSettings.visibility = if (activeApp == ActiveApp.TSHARE) View.VISIBLE else View.GONE
+        if (tab == Tab.SETTINGS) {
+            updateShareSettingsUi()
+        }
+
+        // Dock visibility & highlights
         navConnectionsBtn.visibility = if (activeApp == ActiveApp.TSHARE) View.GONE else View.VISIBLE
+        updateDockVisibility(false)
 
         val homeActive = if (activeApp == ActiveApp.TSHARE) {
-            tab == Tab.SHARE
+            tab == Tab.SHARE || tab == Tab.SHARE_METHOD || tab == Tab.SHARE_BROWSER ||
+                tab == Tab.SHARE_SCAN_PEER || tab == Tab.SHARE_RECEIVE_RADAR || tab == Tab.SHARE_TRANSFER
         } else {
             tab == Tab.HOME || tab == Tab.CHAT
         }
@@ -868,7 +1451,12 @@ class MainActivity : AppCompatActivity() {
         if (tab == Tab.SHARE) {
             updateShareModeUi()
         }
+        if (tab != Tab.SHARE_RECEIVE_RADAR) {
+            stopRadarAnimation()
+        }
     }
+
+    // ==================== TCHAT CHATS & UNIFIED TEMP CHAT ====================
 
     private fun openThread(thread: ChatThread) {
         activeApp = ActiveApp.TCHAT
@@ -923,9 +1511,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            val row = LinearLayout(this).apply {
+            val outerRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp14, dp14, dp(8), dp14)
+            }
+
+            val infoCol = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp14, dp14, dp14, dp14)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
 
             val titleRow = LinearLayout(this).apply {
@@ -959,12 +1553,47 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp8 / 2, 0, 0)
             }
 
-            row.addView(titleRow)
-            row.addView(tvPreview)
-            card.addView(row)
+            infoCol.addView(titleRow)
+            infoCol.addView(tvPreview)
+
+            val btnDelete = ImageView(this).apply {
+                setImageResource(R.drawable.ic_delete_trash)
+                contentDescription = "Delete chat"
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                    marginStart = dp(6)
+                }
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+                setOnClickListener {
+                    confirmDeleteThread(thread)
+                }
+            }
+
+            outerRow.addView(infoCol)
+            outerRow.addView(btnDelete)
+            card.addView(outerRow)
             card.setOnClickListener { openThread(thread) }
+            card.setOnLongClickListener {
+                confirmDeleteThread(thread)
+                true
+            }
             rvGlobalChats.addView(card)
         }
+    }
+
+    private fun confirmDeleteThread(thread: ChatThread) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete Chat")
+            .setMessage("Delete conversation with \"${thread.title}\"?")
+            .setPositiveButton("Delete") { _, _ ->
+                threads.removeAll { it.id == thread.id }
+                if (activeThread?.id == thread.id) {
+                    activeThread = null
+                }
+                renderChatsList()
+                showBanner("TChat", "Deleted ${thread.title}")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showCreateChatDialog() {
@@ -980,7 +1609,8 @@ class MainActivity : AppCompatActivity() {
                     val created = ChatThread(
                         id = "thread_${System.currentTimeMillis()}",
                         title = raw,
-                        mode = if (raw.startsWith("#")) "Space" else "Local Wi-Fi"
+                        mode = if (raw.startsWith("#")) "Space" else "Local Wi-Fi",
+                        peerUsername = if (raw.startsWith("#")) null else raw
                     )
                     threads.add(0, created)
                     renderChatsList()
@@ -1011,35 +1641,66 @@ class MainActivity : AppCompatActivity() {
 
         val bodyToSend = if (replyStr != null) "[Reply: $replyStr] $text" else text
         val wireLine = "$PROTO_MSG_PREFIX$username|$bodyToSend"
+        val preferBt = thread.mode.equals("Bluetooth", ignoreCase = true)
         executor.execute {
             try {
-                activeTcpWriter?.println(wireLine)
-                activeBtWriter?.println(wireLine)
+                if (preferBt && activeBtWriter != null) {
+                    activeBtWriter?.println(wireLine)
+                } else if (activeTcpWriter != null) {
+                    activeTcpWriter?.println(wireLine)
+                } else {
+                    activeBtWriter?.println(wireLine)
+                }
             } catch (_: Exception) {
             }
         }
     }
 
+    private fun isRawAddress(name: String): Boolean {
+        val clean = name.trim()
+        if (clean.isEmpty()) return true
+        val ipv4 = Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$")
+        val mac = Regex("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+        return ipv4.matches(clean) || mac.matches(clean)
+    }
+
+    /**
+     * Unifies temp chats across connection switches (e.g. AP Hotspot -> Bluetooth -> Local Wi-Fi)
+     * whenever the peer's username matches, or falls back to endpoint matching.
+     */
     private fun findOrCreateTempChat(
         peerName: String,
         mode: String,
         endpoint: String
     ): ChatThread {
-        val displayTitle = if (peerName.isNotBlank() && peerName != endpoint) {
-            "$peerName ($endpoint)"
-        } else {
-            "$mode ($endpoint)"
-        }
-        val existing = threads.find { it.endpoint == endpoint }
+        val cleanName = peerName.trim()
+        val hasUsername = !isRawAddress(cleanName)
+        val displayTitle = if (hasUsername) cleanName else "$mode ($endpoint)"
+
+        val existingByUsername = if (hasUsername) {
+            threads.find {
+                it.peerUsername?.equals(cleanName, ignoreCase = true) == true ||
+                    it.title.equals(cleanName, ignoreCase = true)
+            }
+        } else null
+
+        val existing = existingByUsername ?: threads.find { it.endpoint == endpoint }
         if (existing != null) {
             existing.mode = mode
+            existing.endpoint = endpoint
+            if (hasUsername) {
+                existing.peerUsername = cleanName
+                existing.title = cleanName
+            }
             return existing
         }
+
         val created = ChatThread(
-            id = "temp_${mode.lowercase(Locale.US)}_${endpoint}",
+            id = "temp_${System.currentTimeMillis()}",
             title = displayTitle,
             mode = mode,
             endpoint = endpoint,
+            peerUsername = if (hasUsername) cleanName else null,
             isTemp = true
         )
         threads.add(0, created)
@@ -1063,6 +1724,7 @@ class MainActivity : AppCompatActivity() {
             if (activeThread?.id == target.id && currentTab == Tab.CHAT) {
                 messageAdapter.notifyItemInserted(target.messages.size - 1)
                 rvMessages.scrollToPosition(target.messages.size - 1)
+                tvHeaderTitle.text = target.title
             } else {
                 showBanner(sender, body)
             }
@@ -1096,7 +1758,92 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ==================== TCHAT CONNECTIONS (REDESIGNED) ====================
+    // ==================== UDP BROADCAST DISCOVERY BEACON ====================
+
+    private fun ensureUdpDiscoveryResponderRunning() {
+        if (udpBeaconActive && udpBeaconSocket != null && !udpBeaconSocket!!.isClosed) return
+        udpBeaconActive = true
+        executor.execute {
+            try {
+                val sock = DatagramSocket(null).apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(DISCOVERY_UDP_PORT))
+                }
+                udpBeaconSocket = sock
+                val buf = ByteArray(512)
+                while (udpBeaconActive && !sock.isClosed) {
+                    val packet = DatagramPacket(buf, buf.size)
+                    sock.receive(packet)
+                    val msg = String(packet.data, 0, packet.length).trim()
+                    var replyText: String? = null
+                    if (msg == UDP_DISCOVER_TCHAT && (tcpServerSocket != null || connHotspotReservation != null)) {
+                        val activeMode = if (connHotspotReservation != null) "AP Hotspot" else "Local Wi-Fi"
+                        replyText = "$UDP_HERE_TCHAT_PREFIX$username|$activeMode"
+                    } else if (msg == UDP_DISCOVER_TSHARE && (shareTcpServerSocket != null || localHotspotReservation != null)) {
+                        val modeLabel = if (localHotspotReservation != null) "AP Hotspot" else shareTransport.label
+                        replyText = "$UDP_HERE_TSHARE_PREFIX$username|$modeLabel|$SHARE_PORT"
+                    }
+                    if (replyText != null) {
+                        val bytes = replyText.toByteArray()
+                        val resp = DatagramPacket(bytes, bytes.size, packet.address, packet.port)
+                        sock.send(resp)
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                udpBeaconActive = false
+            }
+        }
+    }
+
+    private fun stopUdpDiscoveryIfIdle() {
+        if (tcpServerSocket == null && connHotspotReservation == null &&
+            shareTcpServerSocket == null && localHotspotReservation == null
+        ) {
+            udpBeaconActive = false
+            try { udpBeaconSocket?.close() } catch (_: Exception) {}
+            udpBeaconSocket = null
+        }
+    }
+
+    private fun discoverPeersViaUdp(probePayload: String, expectedPrefix: String, prefix: String): Map<String, Pair<String, String>> {
+        val results = linkedMapOf<String, Pair<String, String>>()
+        try {
+            DatagramSocket().use { sock ->
+                sock.broadcast = true
+                sock.soTimeout = 220
+                val data = probePayload.toByteArray()
+                val targets = linkedSetOf("255.255.255.255", "$prefix.255", "$prefix.1", "192.168.43.1", "192.168.49.1")
+                for (host in targets) {
+                    try {
+                        val addr = InetAddress.getByName(host)
+                        sock.send(DatagramPacket(data, data.size, addr, DISCOVERY_UDP_PORT))
+                    } catch (_: Exception) {}
+                }
+                val start = System.currentTimeMillis()
+                val buf = ByteArray(512)
+                while (System.currentTimeMillis() - start < 750) {
+                    try {
+                        val pkt = DatagramPacket(buf, buf.size)
+                        sock.receive(pkt)
+                        val str = String(pkt.data, 0, pkt.length).trim()
+                        if (str.startsWith(expectedPrefix)) {
+                            val parts = str.removePrefix(expectedPrefix).split("|")
+                            val peerUser = parts.getOrNull(0)?.ifBlank { "Device" } ?: "Device"
+                            val peerMode = parts.getOrNull(1)?.ifBlank { "Local Network" } ?: "Local Network"
+                            val ip = pkt.address.hostAddress ?: continue
+                            results[ip] = Pair(peerUser, peerMode)
+                        }
+                    } catch (_: Exception) {
+                        break
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return results
+    }
+
+    // ==================== TCHAT CONNECTIONS ====================
 
     private fun showConnHostDialog() {
         val options = mutableListOf(
@@ -1130,7 +1877,7 @@ class MainActivity : AppCompatActivity() {
         btServerSocket = null
         try { connHotspotReservation?.close() } catch (_: Exception) {}
         connHotspotReservation = null
-        connHostModeLabel = null
+        stopUdpDiscoveryIfIdle()
         tvConnHotspotCredentials.visibility = View.GONE
         btnHostOptions.text = "HOST"
         tvStatus.text = "Status: Disconnected"
@@ -1143,11 +1890,11 @@ class MainActivity : AppCompatActivity() {
             tcpServerSocket = null
         }
 
-        connHostModeLabel = modeLabel
         val ip = getLocalIpv4Address() ?: "0.0.0.0"
         btnHostOptions.text = "HOSTING ($modeLabel)"
         tvStatus.text = "Status: Hosting $modeLabel ($ip:$TCP_PORT)"
         showBanner("TChat Host", "Listening for $modeLabel on $ip:$TCP_PORT")
+        ensureUdpDiscoveryResponderRunning()
 
         executor.execute {
             try {
@@ -1237,7 +1984,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showConnScanningState(method: String) {
-        isConnScanning = true
         layoutConnScanProgress.visibility = View.VISIBLE
         tvConnScanProgressText.text = "Scanning $method..."
         tvConnDiscoveredCount.text = "Searching..."
@@ -1246,7 +1992,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderConnDevices(devices: List<ConnDiscoveredDevice>) {
-        isConnScanning = false
         layoutConnScanProgress.visibility = View.GONE
         containerConnDevices.removeAllViews()
 
@@ -1284,7 +2029,7 @@ class MainActivity : AppCompatActivity() {
             }
             val iconRes = when (dev.method) {
                 "Bluetooth" -> R.drawable.ic_scan_bluetooth
-                "AP Hotspot" -> R.drawable.ic_scan_hotspot
+                "Join Hotspot", "AP Hotspot" -> R.drawable.ic_scan_hotspot
                 else -> R.drawable.ic_scan_lan
             }
             val icon = ImageView(this).apply {
@@ -1342,7 +2087,7 @@ class MainActivity : AppCompatActivity() {
     private fun scanConnLocalNetwork(methodLabel: String) {
         val localIp = getLocalIpv4Address()
         if (localIp == null || !localIp.contains('.')) {
-            showBanner("Scanner", "Connect to Wi-Fi or AP Hotspot first")
+            showBanner("Scanner", "Connect to Wi-Fi or host's AP Hotspot first")
             renderConnDevices(emptyList())
             return
         }
@@ -1350,13 +2095,14 @@ class MainActivity : AppCompatActivity() {
         showConnScanningState(methodLabel)
 
         executor.execute {
+            val udpNames = discoverPeersViaUdp(UDP_DISCOVER_TCHAT, UDP_HERE_TCHAT_PREFIX, prefix)
             val found = linkedSetOf<String>()
+            found.addAll(udpNames.keys)
+
             val candidates = linkedSetOf<String>()
-            if (methodLabel == "AP Hotspot") {
-                candidates.add("$prefix.1")
-                candidates.add("192.168.43.1")
-                candidates.add("192.168.49.1")
-            }
+            candidates.add("$prefix.1")
+            candidates.add("192.168.43.1")
+            candidates.add("192.168.49.1")
             for (host in 1..254) {
                 candidates.add("$prefix.$host")
             }
@@ -1368,7 +2114,6 @@ class MainActivity : AppCompatActivity() {
                     try {
                         Socket().use { s ->
                             s.connect(InetSocketAddress(candidate, TCP_PORT), 180)
-                            // Send explicit probe tag so the host doesn't open a fake temp chat during scan!
                             PrintWriter(s.getOutputStream(), true).println(PROTO_PROBE)
                             synchronized(found) { found.add(candidate) }
                         }
@@ -1380,9 +2125,12 @@ class MainActivity : AppCompatActivity() {
             scanPool.shutdown()
 
             val discovered = found.map { ip ->
+                val udpInfo = udpNames[ip]
+                val title = if (udpInfo != null) "${udpInfo.first} ($ip)" else "TChat Host ($ip)"
+                val sub = if (udpInfo != null) "${udpInfo.second} · $ip" else "$methodLabel · $ip"
                 ConnDiscoveredDevice(
-                    name = "TChat Device ($ip)",
-                    subtitle = "$methodLabel · $ip",
+                    name = title,
+                    subtitle = sub,
                     method = methodLabel,
                     ipAddress = ip
                 )
@@ -1400,30 +2148,64 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun scanConnBluetoothDevices() {
-        if (!hasBluetoothPermissions()) {
-            requestBluetoothPermissions()
-            return
+        ensureBluetoothReady {
+            val adapter = getBtAdapter() ?: return@ensureBluetoothReady
+            btScanTargetIsShare = false
+            liveBtDevices.clear()
+            val paired = try { adapter.bondedDevices ?: emptySet() } catch (_: Exception) { emptySet() }
+            for (d in paired) {
+                liveBtDevices[d.address] = d
+            }
+            showConnScanningState("Bluetooth")
+            refreshBtDiscoveryUi()
+            try {
+                if (adapter.isDiscovering) adapter.cancelDiscovery()
+                adapter.startDiscovery()
+            } catch (_: Exception) {}
         }
-        val adapter = getBtAdapter()
-        if (adapter == null || !adapter.isEnabled) {
-            showBanner("Bluetooth", "Enable Bluetooth on your device first")
-            renderConnDevices(emptyList())
-            return
-        }
+    }
 
-        val paired: Set<BluetoothDevice> = try { adapter.bondedDevices ?: emptySet() } catch (_: Exception) { emptySet() }
-        val list = paired.map { device ->
-            val name = device.name ?: "BT Device"
-            ConnDiscoveredDevice(
-                name = name,
-                subtitle = "Bluetooth · ${device.address}",
-                method = "Bluetooth",
-                btDevice = device
-            )
-        }
-        renderConnDevices(list)
-        if (list.isEmpty()) {
-            showBanner("Bluetooth", "No paired Bluetooth devices found")
+    @SuppressLint("MissingPermission")
+    private fun refreshBtDiscoveryUi() {
+        if (btScanTargetIsShare) {
+            val entries = liveBtDevices.values.toList()
+            containerSharePeers.removeAllViews()
+            containerScanPeerList.removeAllViews()
+            if (entries.isEmpty()) {
+                addDiscoveryMessage(containerSharePeers, "Searching nearby Bluetooth devices...")
+                addDiscoveryMessage(containerScanPeerList, "Searching nearby Bluetooth devices...")
+            } else {
+                for (device in entries) {
+                    val name = device.name ?: "BT Device"
+                    addPeerRow(containerSharePeers, name, "Bluetooth · ${device.address}", "Select") {
+                        targetShareBtDevice = device
+                        targetShareIp = null
+                        targetSharePeerLabel = name
+                        layoutShareTransferBox.visibility = View.VISIBLE
+                        btnShareSendFile.visibility = if (selectedBatchMap.isNotEmpty()) View.VISIBLE else View.GONE
+                        tvShareTargetPeer.text = "Target: $name (Bluetooth)"
+                        updateShareModeUi()
+                        showBanner("TShare BT", "Target set to $name")
+                    }
+                    addPeerRow(containerScanPeerList, name, "Bluetooth · ${device.address}", "Send") {
+                        targetShareBtDevice = device
+                        targetShareIp = null
+                        targetSharePeerLabel = name
+                        startSendBatchToCurrentTarget()
+                    }
+                }
+            }
+        } else {
+            val list = liveBtDevices.values.map { device ->
+                val name = device.name ?: "BT Device"
+                ConnDiscoveredDevice(
+                    name = name,
+                    subtitle = "Bluetooth · ${device.address}",
+                    method = "Bluetooth",
+                    btDevice = device
+                )
+            }
+            renderConnDevices(list)
         }
     }
 
@@ -1460,7 +2242,7 @@ class MainActivity : AppCompatActivity() {
 
             mainHandler.post {
                 tvStatus.text = "Status: Connected ($connMode · $peerName)"
-                showBanner(connMode, "Temp chat started with $peerName")
+                showBanner(connMode, "Temp chat ready with $peerName")
                 val thread = findOrCreateTempChat(peerName, connMode, remoteIp)
                 renderChatsList()
                 openThread(thread)
@@ -1507,7 +2289,7 @@ class MainActivity : AppCompatActivity() {
 
                 mainHandler.post {
                     tvStatus.text = "Status: Connected ($connMode · $peerName)"
-                    showBanner(connMode, "Temp chat started with $peerName")
+                    showBanner(connMode, "Temp chat ready with $peerName")
                     val thread = findOrCreateTempChat(peerName, connMode, ip)
                     renderChatsList()
                     openThread(thread)
@@ -1550,7 +2332,1003 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ==================== TSHARE NEARBY FILE SHARING ====================
+    // ==================== TSHARE DEDICATED PAGES & WORKFLOWS ====================
+
+    private fun openMethodPicker(purpose: MethodPurpose) {
+        methodPurpose = purpose
+        if (purpose == MethodPurpose.SEND) {
+            tvShareMethodTitle.text = "Send File Over:"
+            tvShareMethodSubtitle.text = "Select transport first, then pick files and scan for the receiver."
+            tvMethodLanDesc.text = "Fast transfer on the same Wi-Fi or host's Hotspot"
+            tvMethodHotspotLabel.text = "Join Hotspot"
+            tvMethodHotspotDesc.text = "Connect to receiver's Hotspot & scan Local Network"
+            tvMethodBtDesc.text = "Automatically enable Bluetooth and pick paired/nearby receiver"
+        } else {
+            tvShareMethodTitle.text = "Receive File Over:"
+            tvShareMethodSubtitle.text = "Choose how the sender will connect to your device."
+            tvMethodLanDesc.text = "Listen on current Wi-Fi for incoming transfers"
+            tvMethodHotspotLabel.text = "AP Hotspot"
+            tvMethodHotspotDesc.text = "Host an AP Hotspot and open the Receive radar screen"
+            tvMethodBtDesc.text = "Turn on Bluetooth + make discoverable and listen for files"
+        }
+        switchTab(Tab.SHARE_METHOD)
+    }
+
+    private fun onShareMethodSelected(method: ShareTransport) {
+        shareTransport = method
+        updateShareModeUi()
+        if (methodPurpose == MethodPurpose.SEND) {
+            if (method == ShareTransport.BLUETOOTH) {
+                ensureBluetoothReady {
+                    openInAppBrowser(BrowserCategory.RECENT)
+                }
+            } else {
+                openInAppBrowser(BrowserCategory.RECENT)
+            }
+        } else {
+            // RECEIVE FLOW
+            when (method) {
+                ShareTransport.LAN -> startReceiveAndOpenRadar(ShareTransport.LAN)
+                ShareTransport.HOTSPOT -> startReceiveAndOpenRadar(ShareTransport.HOTSPOT)
+                ShareTransport.BLUETOOTH -> ensureBluetoothReady {
+                    startReceiveAndOpenRadar(ShareTransport.BLUETOOTH)
+                }
+            }
+        }
+    }
+
+    private fun startReceiveAndOpenRadar(method: ShareTransport) {
+        shareTransport = method
+        radarQrVisible = false
+        switchTab(Tab.SHARE_RECEIVE_RADAR)
+        startRadarAnimation()
+
+        val initials = username.trim().take(2).uppercase(Locale.US).ifEmpty { "TC" }
+        tvRadarAvatarText.text = initials
+
+        if (method == ShareTransport.HOTSPOT) {
+            tvRadarStatus.text = "Starting Hotspot..."
+            tvRadarMethodSub.text = "AP Hotspot • Initializing receiver"
+            btnRadarBtDiscoverable.visibility = View.GONE
+            if (shareTcpServerSocket == null) startShareTcpListener()
+            if (localHotspotReservation == null) {
+                toggleApHotspot(openRadarOnStart = true)
+            } else {
+                updateRadarCredentialsUi()
+            }
+        } else if (method == ShareTransport.BLUETOOTH) {
+            tvRadarStatus.text = "Bluetooth Ready"
+            tvRadarMethodSub.text = "Bluetooth • Listening on TShareBT"
+            btnRadarBtDiscoverable.visibility = View.VISIBLE
+            if (shareBtServerSocket == null) toggleShareBtReceiver()
+            requestBtDiscoverable()
+            updateRadarCredentialsUi()
+        } else {
+            tvRadarStatus.text = "Waiting for Sender..."
+            tvRadarMethodSub.text = "Local Network • Listening for incoming files"
+            btnRadarBtDiscoverable.visibility = View.GONE
+            if (shareTcpServerSocket == null) startShareTcpListener()
+            updateRadarCredentialsUi()
+        }
+    }
+
+    private fun updateRadarCredentialsUi() {
+        val ip = getLocalIpv4Address() ?: "192.168.43.1"
+        if (shareTransport == ShareTransport.HOTSPOT && currentHotspotSsid != null) {
+            tvRadarStatus.text = "Hotspot Ready!"
+            tvRadarMethodSub.text = "Join this hotspot and tap Local Network"
+            tvRadarCredentials.text =
+                "SSID: $currentHotspotSsid\nPassword: ${currentHotspotPass ?: "(open)"}\nReceiver IP: $ip:$SHARE_PORT"
+        } else if (shareTransport == ShareTransport.BLUETOOTH) {
+            tvRadarCredentials.text = "Device Name: $username\nService: $BT_SHARE_NAME\nReady via Bluetooth RFCOMM"
+        } else {
+            tvRadarCredentials.text = "Device: $username\nReceiver IP: $ip:$SHARE_PORT\nSave to: $customSaveLabel"
+        }
+        updateRadarQrUi()
+    }
+
+    private fun updateRadarQrUi() {
+        if (!radarQrVisible) {
+            imgRadarQr.visibility = View.GONE
+            btnRadarToggleQr.text = "Show Connection QR Code"
+            return
+        }
+        btnRadarToggleQr.text = "Hide Connection QR Code"
+        imgRadarQr.visibility = View.VISIBLE
+        val ip = getLocalIpv4Address() ?: "192.168.43.1"
+        val qrPayload = if (shareTransport == ShareTransport.HOTSPOT && currentHotspotSsid != null) {
+            "WIFI:T:WPA;S:$currentHotspotSsid;P:${currentHotspotPass ?: ""};;TCHAT|$ip:$SHARE_PORT"
+        } else {
+            "TSHARE|$username|$ip|$SHARE_PORT|${shareTransport.label}"
+        }
+        executor.execute {
+            val bmp = generateQrBitmap(qrPayload, 420)
+            if (bmp != null) {
+                mainHandler.post { imgRadarQr.setImageBitmap(bmp) }
+            }
+        }
+    }
+
+    private fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {
+        return try {
+            val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
+            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565)
+            for (x in 0 until sizePx) {
+                for (y in 0 until sizePx) {
+                    bmp.setPixel(x, y, if (matrix.get(x, y)) Color.BLACK else Color.WHITE)
+                }
+            }
+            bmp
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun startRadarAnimation() {
+        stopRadarAnimation()
+        val pulseOuter = PropertyValuesHolder.ofFloat(View.SCALE_X, 0.88f, 1.12f)
+        val pulseOuterY = PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.88f, 1.12f)
+        val alphaOuter = PropertyValuesHolder.ofFloat(View.ALPHA, 0.9f, 0.35f)
+        radarOuterAnimator = ObjectAnimator.ofPropertyValuesHolder(radarRingOuter, pulseOuter, pulseOuterY, alphaOuter).apply {
+            duration = 1400
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            start()
+        }
+
+        val pulseInner = PropertyValuesHolder.ofFloat(View.SCALE_X, 0.92f, 1.08f)
+        val pulseInnerY = PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.92f, 1.08f)
+        radarInnerAnimator = ObjectAnimator.ofPropertyValuesHolder(radarRingInner, pulseInner, pulseInnerY).apply {
+            duration = 1000
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            start()
+        }
+    }
+
+    private fun stopRadarAnimation() {
+        radarOuterAnimator?.cancel()
+        radarInnerAnimator?.cancel()
+        radarOuterAnimator = null
+        radarInnerAnimator = null
+    }
+
+    private fun stopAllShareReceivers() {
+        try { shareTcpServerSocket?.close() } catch (_: Exception) {}
+        shareTcpServerSocket = null
+        try { shareBtServerSocket?.close() } catch (_: Exception) {}
+        shareBtServerSocket = null
+        try { localHotspotReservation?.close() } catch (_: Exception) {}
+        localHotspotReservation = null
+        currentHotspotSsid = null
+        currentHotspotPass = null
+        stopUdpDiscoveryIfIdle()
+        stopRadarAnimation()
+        updateShareModeUi()
+    }
+
+    // ==================== IN-APP FILE BROWSER (CATEGORIES + FOLDER TREE) ====================
+
+    private fun hasStorageOrMediaPermissions(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
+            return true
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun requestStorageOrMediaPermissions() {
+        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_AUDIO
+            )
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        mediaPermissionLauncher.launch(perms)
+    }
+
+    private fun requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            } catch (_: Exception) {
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                } catch (_: Exception) {}
+            }
+        } else {
+            requestStorageOrMediaPermissions()
+        }
+    }
+
+    private fun updateAllFilesBannerVisibility() {
+        val showBanner = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()
+        layoutBrowserAllFilesBanner.visibility = if (showBanner) View.VISIBLE else View.GONE
+    }
+
+    private fun openInAppBrowser(initialCat: BrowserCategory) {
+        switchTab(Tab.SHARE_BROWSER)
+        updateAllFilesBannerVisibility()
+        updateBrowserSelectionBar()
+        if (!hasStorageOrMediaPermissions()) {
+            requestStorageOrMediaPermissions()
+        }
+        selectBrowserCategory(initialCat)
+    }
+
+    private fun selectBrowserCategory(cat: BrowserCategory) {
+        browserCategory = cat
+        val purple = ContextCompat.getColor(this, R.color.tchat_purple)
+        val muted = ContextCompat.getColor(this, R.color.tchat_text_muted)
+
+        val tabs = mapOf(
+            BrowserCategory.RECENT to tabBrowserRecent,
+            BrowserCategory.FILES to tabBrowserFiles,
+            BrowserCategory.VIDEOS to tabBrowserVideos,
+            BrowserCategory.APPS to tabBrowserApps,
+            BrowserCategory.PHOTOS to tabBrowserPhotos,
+            BrowserCategory.MUSIC to tabBrowserMusic,
+            BrowserCategory.FOLDERS to tabBrowserFolders
+        )
+        for ((k, tv) in tabs) {
+            tv.setTextColor(if (k == cat) purple else muted)
+        }
+        layoutBrowserFolderBar.visibility = if (cat == BrowserCategory.FOLDERS) View.VISIBLE else View.GONE
+        btnBrowserNext.text = if (browserOpenedFromFilesBtn) "SEND" else "NEXT"
+        loadBrowserCategory(cat)
+    }
+
+    private fun loadBrowserCategory(cat: BrowserCategory) {
+        progressBrowserLoading.visibility = View.VISIBLE
+        tvBrowserEmpty.visibility = View.GONE
+        containerBrowserItems.removeAllViews()
+        if (cat == BrowserCategory.FOLDERS) {
+            tvBrowserFolderPath.text = browserCurrentFolder.absolutePath
+        }
+
+        executor.execute {
+            val loaded = when (cat) {
+                BrowserCategory.RECENT -> queryMediaRecent()
+                BrowserCategory.FILES -> queryMediaFiles()
+                BrowserCategory.VIDEOS -> queryMediaStore(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Video")
+                BrowserCategory.APPS -> queryInstalledApps()
+                BrowserCategory.PHOTOS -> queryMediaStore(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "Photo")
+                BrowserCategory.MUSIC -> queryMediaStore(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "Audio")
+                BrowserCategory.FOLDERS -> queryFolderEntries(browserCurrentFolder)
+            }
+            mainHandler.post {
+                progressBrowserLoading.visibility = View.GONE
+                allBrowserEntries = loaded
+                renderBrowserEntries()
+            }
+        }
+    }
+
+    private fun queryMediaRecent(): List<BrowserEntry> {
+        val list = mutableListOf<BrowserEntry>()
+        list.addAll(queryMediaStore(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "Photo", 25))
+        list.addAll(queryMediaStore(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "Video", 20))
+        list.addAll(queryMediaStore(MediaStore.Files.getContentUri("external"), "File", 35))
+        return list.distinctBy { it.name + it.sizeBytes }.take(60)
+    }
+
+    private fun queryMediaFiles(): List<BrowserEntry> {
+        val result = mutableListOf<BrowserEntry>()
+        result.addAll(queryMediaStore(MediaStore.Files.getContentUri("external"), "File", 120))
+        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val tshareDir = File(downloadsDir, "TShare")
+        if (tshareDir.exists() && tshareDir.isDirectory) {
+            tshareDir.listFiles()?.filter { it.isFile }?.forEach { f ->
+                result.add(
+                    BrowserEntry(
+                        id = "file_${f.absolutePath}",
+                        name = f.name,
+                        subtitle = "TShare Downloads • ${formatFileSize(f.length())}",
+                        sizeBytes = f.length(),
+                        filePath = f.absolutePath
+                    )
+                )
+            }
+        }
+        return result.distinctBy { it.name + it.sizeBytes }
+    }
+
+    private fun queryMediaStore(uri: Uri, typeLabel: String, limit: Int = 120): List<BrowserEntry> {
+        val out = mutableListOf<BrowserEntry>()
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE
+        )
+        val sort = "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+        try {
+            contentResolver.query(uri, projection, null, null, sort)?.use { c ->
+                val idCol = c.getColumnIndex(MediaStore.MediaColumns._ID)
+                val nameCol = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                val sizeCol = c.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                while (c.moveToNext() && out.size < limit) {
+                    val id = if (idCol >= 0) c.getLong(idCol) else continue
+                    val name = if (nameCol >= 0) c.getString(nameCol) ?: "Item" else "Item"
+                    val size = if (sizeCol >= 0) c.getLong(sizeCol) else 0L
+                    if (size <= 0L) continue
+                    val itemUri = ContentUris.withAppendedId(uri, id)
+                    out.add(
+                        BrowserEntry(
+                            id = "uri_$itemUri",
+                            name = name,
+                            subtitle = "$typeLabel • ${formatFileSize(size)}",
+                            sizeBytes = size,
+                            uri = itemUri
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun queryInstalledApps(): List<BrowserEntry> {
+        val out = mutableListOf<BrowserEntry>()
+        try {
+            val apps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getInstalledApplications(0)
+            }
+            for (app in apps) {
+                val apkPath = app.publicSourceDir ?: app.sourceDir ?: continue
+                val apkFile = File(apkPath)
+                if (!apkFile.exists() || !apkFile.canRead()) continue
+                val label = try { packageManager.getApplicationLabel(app).toString() } catch (_: Exception) { app.packageName }
+                val icon = try { packageManager.getApplicationIcon(app) } catch (_: Exception) { null }
+                val cleanLabel = label.replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+                out.add(
+                    BrowserEntry(
+                        id = "apk_${app.packageName}",
+                        name = "$cleanLabel.apk",
+                        subtitle = "${app.packageName} • ${formatFileSize(apkFile.length())}",
+                        sizeBytes = apkFile.length(),
+                        filePath = apkPath,
+                        appIcon = icon
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+        return out.sortedBy { it.name.lowercase(Locale.US) }
+    }
+
+    private fun queryFolderEntries(dir: File): List<BrowserEntry> {
+        val list = mutableListOf<BrowserEntry>()
+        try {
+            val children = dir.listFiles() ?: emptyArray()
+            val sorted = children.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase(Locale.US) }))
+            for (f in sorted) {
+                if (f.name.startsWith(".")) continue
+                if (f.isDirectory) {
+                    val itemCount = try { f.listFiles()?.size ?: 0 } catch (_: Exception) { 0 }
+                    list.add(
+                        BrowserEntry(
+                            id = "dir_${f.absolutePath}",
+                            name = f.name,
+                            subtitle = "Folder • $itemCount items",
+                            sizeBytes = 0L,
+                            isDirectory = true,
+                            filePath = f.absolutePath
+                        )
+                    )
+                } else {
+                    list.add(
+                        BrowserEntry(
+                            id = "file_${f.absolutePath}",
+                            name = f.name,
+                            subtitle = "File • ${formatFileSize(f.length())}",
+                            sizeBytes = f.length(),
+                            isDirectory = false,
+                            filePath = f.absolutePath
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+        return list
+    }
+
+    private fun renderBrowserEntries() {
+        containerBrowserItems.removeAllViews()
+        val query = browserSearchQuery.lowercase(Locale.US)
+        val filtered = if (query.isEmpty()) {
+            allBrowserEntries
+        } else {
+            allBrowserEntries.filter {
+                it.name.lowercase(Locale.US).contains(query) ||
+                    it.subtitle.lowercase(Locale.US).contains(query)
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            tvBrowserEmpty.visibility = View.VISIBLE
+            tvBrowserEmpty.text = if (!hasStorageOrMediaPermissions()) {
+                "Grant Storage/Media access above or tap System to pick files."
+            } else {
+                "No matching items found."
+            }
+            return
+        }
+        tvBrowserEmpty.visibility = View.GONE
+
+        val primaryColor = ContextCompat.getColor(this, R.color.tchat_text_primary)
+        val mutedColor = ContextCompat.getColor(this, R.color.tchat_text_muted)
+
+        for (entry in filtered) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_device_row)
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dp(8)
+                }
+            }
+
+            val iconView = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+                if (entry.appIcon != null) {
+                    setImageDrawable(entry.appIcon)
+                } else if (entry.isDirectory) {
+                    setImageResource(R.drawable.ic_share_files)
+                    setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.tchat_purple))
+                } else {
+                    setImageResource(R.drawable.ic_share_send)
+                    setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.tchat_blue))
+                }
+            }
+
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(10)
+                    marginEnd = dp(8)
+                }
+            }
+            val tvName = TextView(this).apply {
+                text = entry.name
+                setTextColor(primaryColor)
+                textSize = 13f
+                maxLines = 1
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            val tvSub = TextView(this).apply {
+                text = entry.subtitle
+                setTextColor(mutedColor)
+                textSize = 11f
+                maxLines = 1
+            }
+            textCol.addView(tvName)
+            textCol.addView(tvSub)
+
+            row.addView(iconView)
+            row.addView(textCol)
+
+            if (entry.isDirectory && entry.filePath != null) {
+                row.setOnClickListener {
+                    browserCurrentFolder = File(entry.filePath)
+                    loadBrowserCategory(BrowserCategory.FOLDERS)
+                }
+            } else {
+                val cb = CheckBox(this).apply {
+                    isChecked = selectedBatchMap.containsKey(entry.id)
+                    setOnClickListener {
+                        toggleBrowserEntrySelection(entry, isChecked)
+                    }
+                }
+                row.addView(cb)
+                row.setOnClickListener {
+                    val next = !selectedBatchMap.containsKey(entry.id)
+                    cb.isChecked = next
+                    toggleBrowserEntrySelection(entry, next)
+                }
+            }
+            containerBrowserItems.addView(row)
+        }
+    }
+
+    private fun toggleBrowserEntrySelection(entry: BrowserEntry, checked: Boolean) {
+        if (checked) {
+            selectedBatchMap[entry.id] = ShareBatchFile(
+                id = entry.id,
+                fileName = entry.name,
+                sizeBytes = entry.sizeBytes,
+                uri = entry.uri,
+                filePath = entry.filePath
+            )
+        } else {
+            selectedBatchMap.remove(entry.id)
+        }
+        updateBrowserSelectionBar()
+    }
+
+    private fun updateBrowserSelectionBar() {
+        val count = selectedBatchMap.size
+        val totalBytes = selectedBatchMap.values.sumOf { it.sizeBytes }
+        tvBrowserSelectedCount.text = if (count == 0) {
+            "0 file(s) selected"
+        } else {
+            "$count file(s) • ${formatFileSize(totalBytes)}"
+        }
+        btnBrowserClearSel.visibility = if (count > 0) View.VISIBLE else View.GONE
+    }
+
+    // ==================== SCAN RECEIVER PEER PAGE & BATCH TRANSFER ====================
+
+    private fun openScanPeerPage() {
+        switchTab(Tab.SHARE_SCAN_PEER)
+        val count = selectedBatchMap.size
+        val total = selectedBatchMap.values.sumOf { it.sizeBytes }
+        tvScanPeerTitle.text = "Scanning Receivers (${shareTransport.label})"
+        tvScanPeerSub.text = "Ready to send $count ${if (count == 1) "file" else "files"} (${formatFileSize(total)})"
+        btnScanPeerWifiSettings.visibility =
+            if (shareTransport == ShareTransport.HOTSPOT) View.VISIBLE else View.GONE
+        runScanForScanPeerPage()
+    }
+
+    private fun runScanForScanPeerPage() {
+        if (shareTransport == ShareTransport.BLUETOOTH) {
+            scanShareBluetoothPeers(intoScanPage = true)
+        } else {
+            scanShareLanPeers(intoScanPage = true)
+        }
+    }
+
+    private fun startSendBatchToCurrentTarget() {
+        val batch = selectedBatchMap.values.toList()
+        if (batch.isEmpty()) {
+            showBanner("TShare", "Select at least one file first")
+            return
+        }
+        if (shareTransport == ShareTransport.BLUETOOTH) {
+            val btDev = targetShareBtDevice
+            if (btDev == null) {
+                openScanPeerPage()
+                return
+            }
+            ensureBluetoothReady {
+                sendBatchOverBluetooth(batch, btDev)
+            }
+        } else {
+            val ip = targetShareIp ?: etScanPeerManualIp.text.toString().trim().takeIf { it.isNotEmpty() }
+            if (ip == null) {
+                openScanPeerPage()
+                return
+            }
+            sendBatchOverTcp(batch, ip)
+        }
+    }
+
+    private fun openTransferScreen(directionTitle: String, peerSubtitle: String, files: List<ShareBatchFile>) {
+        transferInProgress = true
+        cancelTransferRequested = false
+        switchTab(Tab.SHARE_TRANSFER)
+        tvTransferPageTitle.text = directionTitle
+        tvTransferPagePeer.text = peerSubtitle
+        tvTransferBatchCounter.text = "File 1 of ${files.size}"
+        tvTransferFileName.text = files.firstOrNull()?.fileName ?: "Preparing..."
+        progressTransferPage.isIndeterminate = false
+        progressTransferPage.progress = 0
+        tvTransferSpeed.text = "Starting..."
+        tvTransferPercent.text = "0%"
+        tvTransferDetail.text = "Connecting..."
+        btnTransferAction.text = "Cancel Transfer"
+        renderTransferQueueList(files, 0)
+    }
+
+    private fun renderTransferQueueList(files: List<ShareBatchFile>, activeIdx: Int) {
+        containerTransferQueue.removeAllViews()
+        val primaryColor = ContextCompat.getColor(this, R.color.tchat_text_primary)
+        val mutedColor = ContextCompat.getColor(this, R.color.tchat_text_muted)
+        val purpleColor = ContextCompat.getColor(this, R.color.tchat_purple)
+
+        files.forEachIndexed { idx, file ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_device_row)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+            val tvName = TextView(this).apply {
+                text = file.fileName
+                setTextColor(primaryColor)
+                textSize = 13f
+                maxLines = 1
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val tvState = TextView(this).apply {
+                text = when {
+                    idx < activeIdx -> "Done"
+                    idx == activeIdx && transferInProgress -> "Active"
+                    idx == activeIdx -> "Done"
+                    else -> formatFileSize(file.sizeBytes)
+                }
+                setTextColor(if (idx <= activeIdx) purpleColor else mutedColor)
+                textSize = 12f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            row.addView(tvName)
+            row.addView(tvState)
+            containerTransferQueue.addView(row)
+        }
+    }
+
+    private fun openBatchInputStream(file: ShareBatchFile): java.io.InputStream? {
+        return when {
+            file.uri != null -> contentResolver.openInputStream(file.uri)
+            file.filePath != null -> FileInputStream(File(file.filePath))
+            else -> null
+        }
+    }
+
+    private fun sendBatchOverTcp(batch: List<ShareBatchFile>, ip: String) {
+        val label = targetSharePeerLabel ?: ip
+        openTransferScreen("Sending Files", "To: $label (${shareTransport.label})", batch)
+        val transportLabel = shareTransport.label
+
+        executor.execute {
+            try {
+                val socket = Socket()
+                activeTransferSocket = socket
+                socket.connect(InetSocketAddress(ip, SHARE_PORT), 6000)
+                streamBatchToOutput(batch, label, transportLabel, socket.getOutputStream())
+                socket.close()
+                activeTransferSocket = null
+                onBatchTransferFinished("Sent", batch, transportLabel, label, null)
+            } catch (e: Exception) {
+                activeTransferSocket = null
+                onTransferPageFailed(if (cancelTransferRequested) "Transfer cancelled" else (e.message ?: "Failed to connect to $ip:$SHARE_PORT"))
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun sendBatchOverBluetooth(batch: List<ShareBatchFile>, btDev: BluetoothDevice) {
+        val label = btDev.name ?: btDev.address
+        openTransferScreen("Sending Files", "To: $label (Bluetooth)", batch)
+
+        executor.execute {
+            try {
+                val socket = btDev.createRfcommSocketToServiceRecord(BT_SHARE_UUID)
+                activeTransferBtSocket = socket
+                socket.connect()
+                streamBatchToOutput(batch, label, "Bluetooth", socket.outputStream)
+                socket.close()
+                activeTransferBtSocket = null
+                onBatchTransferFinished("Sent", batch, "Bluetooth", label, null)
+            } catch (e: Exception) {
+                activeTransferBtSocket = null
+                onTransferPageFailed(if (cancelTransferRequested) "Transfer cancelled" else "BT send failed: ensure $label is waiting on Receive > Bluetooth")
+            }
+        }
+    }
+
+    private fun streamBatchToOutput(
+        batch: List<ShareBatchFile>,
+        peerName: String,
+        transportLabel: String,
+        rawOut: OutputStream
+    ) {
+        val dos = DataOutputStream(BufferedOutputStream(rawOut))
+        dos.writeUTF(TSHARE_BATCH_MAGIC)
+        dos.writeInt(batch.size)
+
+        batch.forEachIndexed { index, item ->
+            if (cancelTransferRequested) throw IllegalStateException("Cancelled")
+            val size = item.sizeBytes
+            mainHandler.post {
+                tvTransferBatchCounter.text = "File ${index + 1} of ${batch.size}"
+                tvTransferFileName.text = item.fileName
+                progressTransferPage.isIndeterminate = size <= 0
+                progressTransferPage.progress = 0
+                tvTransferPercent.text = "0%"
+                tvTransferSpeed.text = "0 KB/s"
+                tvTransferDetail.text = "Sending via $transportLabel to $peerName"
+                renderTransferQueueList(batch, index)
+            }
+
+            dos.writeUTF(item.fileName)
+            dos.writeLong(size)
+
+            val input = openBatchInputStream(item) ?: throw IllegalStateException("Unable to open ${item.fileName}")
+            val startMs = System.currentTimeMillis()
+            var lastUiMs = 0L
+            input.use { stream ->
+                val buffer = ByteArray(16384)
+                var sent = 0L
+                var read: Int
+                while (stream.read(buffer).also { read = it } != -1) {
+                    if (cancelTransferRequested) throw IllegalStateException("Cancelled")
+                    dos.write(buffer, 0, read)
+                    sent += read
+                    val now = System.currentTimeMillis()
+                    if (now - lastUiMs >= 120 || sent == size) {
+                        lastUiMs = now
+                        val elapsedSec = max(0.1, (now - startMs) / 1000.0)
+                        val bytesPerSec = (sent / elapsedSec).toLong()
+                        val pct = if (size > 0) ((sent * 100) / size).toInt().coerceIn(0, 100) else 0
+                        mainHandler.post {
+                            progressTransferPage.progress = pct
+                            tvTransferPercent.text = "$pct%"
+                            tvTransferSpeed.text = "${formatFileSize(bytesPerSec)}/s • ${formatFileSize(sent)} / ${formatFileSize(size)}"
+                        }
+                    }
+                }
+            }
+        }
+        dos.flush()
+    }
+
+    private fun receiveFileFromTcpSocket(socket: Socket, peerName: String, transportLabel: String) {
+        try {
+            activeTransferSocket = socket
+            socket.use { s ->
+                val rawIn = BufferedInputStream(s.getInputStream())
+                rawIn.mark(4)
+                val b0 = rawIn.read()
+                val b1 = rawIn.read()
+                if (b0 == -1 || b1 == -1) {
+                    return
+                }
+                rawIn.reset()
+                receiveFromStreamCompat(DataInputStream(rawIn), peerName, transportLabel)
+            }
+        } catch (_: Exception) {
+            onTransferPageFailed(if (cancelTransferRequested) "Receive cancelled" else "Receive interrupted from $peerName")
+        } finally {
+            activeTransferSocket = null
+        }
+    }
+
+    private fun receiveFileFromBtSocket(socket: BluetoothSocket, peerName: String) {
+        try {
+            activeTransferBtSocket = socket
+            socket.use { s ->
+                receiveFromStreamCompat(DataInputStream(BufferedInputStream(s.getInputStream())), peerName, "Bluetooth")
+            }
+        } catch (_: Exception) {
+            onTransferPageFailed(if (cancelTransferRequested) "Receive cancelled" else "BT receive interrupted from $peerName")
+        } finally {
+            activeTransferBtSocket = null
+        }
+    }
+
+    private fun receiveFromStreamCompat(dis: DataInputStream, peerName: String, transportLabel: String) {
+        val firstUtf = dis.readUTF()
+        val isBatchV2 = firstUtf == TSHARE_BATCH_MAGIC
+        val count = if (isBatchV2) dis.readInt().coerceAtLeast(1) else 1
+
+        val receivedItems = mutableListOf<ShareBatchFile>()
+        var lastSavedLabel: String? = null
+
+        for (i in 0 until count) {
+            val rawName = if (isBatchV2) dis.readUTF() else firstUtf
+            val fileName = rawName.ifBlank { "received_${System.currentTimeMillis()}" }
+            val fileSize = dis.readLong()
+            if (i == 0 && !shareAutoAccept) {
+                if (!promptIncomingTransferApproval(peerName, count, fileName, fileSize, transportLabel)) {
+                    throw IllegalStateException("Transfer declined")
+                }
+            }
+            val curItem = ShareBatchFile("rx_$i", fileName, fileSize)
+            receivedItems.add(curItem)
+
+            mainHandler.post {
+                if (currentTab != Tab.SHARE_TRANSFER) {
+                    openTransferScreen("Receiving Files", "From: $peerName ($transportLabel)", receivedItems)
+                } else {
+                    renderTransferQueueList(receivedItems, i)
+                }
+                tvTransferBatchCounter.text = "File ${i + 1} of $count"
+                tvTransferFileName.text = fileName
+                progressTransferPage.isIndeterminate = fileSize <= 0
+                progressTransferPage.progress = 0
+                tvTransferPercent.text = "0%"
+                tvTransferSpeed.text = "0 KB/s"
+                tvTransferDetail.text = "Saving to $customSaveLabel"
+            }
+
+            val (outStream, savedLabel) = createDestinationOutputStream(fileName)
+            lastSavedLabel = savedLabel
+            val startMs = System.currentTimeMillis()
+            var lastUiMs = 0L
+
+            outStream.use { output ->
+                val buffer = ByteArray(16384)
+                var remaining = fileSize
+                var received = 0L
+                while (remaining > 0) {
+                    if (cancelTransferRequested) throw IllegalStateException("Cancelled")
+                    val toRead = minOf(buffer.size.toLong(), remaining).toInt()
+                    val read = dis.read(buffer, 0, toRead)
+                    if (read == -1) break
+                    output.write(buffer, 0, read)
+                    received += read
+                    remaining -= read
+                    val now = System.currentTimeMillis()
+                    if (now - lastUiMs >= 120 || remaining == 0L) {
+                        lastUiMs = now
+                        val elapsedSec = max(0.1, (now - startMs) / 1000.0)
+                        val bytesPerSec = (received / elapsedSec).toLong()
+                        val pct = if (fileSize > 0) ((received * 100) / fileSize).toInt().coerceIn(0, 100) else 0
+                        mainHandler.post {
+                            progressTransferPage.progress = pct
+                            tvTransferPercent.text = "$pct%"
+                            tvTransferSpeed.text = "${formatFileSize(bytesPerSec)}/s • ${formatFileSize(received)} / ${formatFileSize(fileSize)}"
+                        }
+                    }
+                }
+                output.flush()
+            }
+        }
+
+        onBatchTransferFinished("Received", receivedItems, transportLabel, peerName, lastSavedLabel)
+    }
+
+    private fun promptIncomingTransferApproval(
+        peerName: String,
+        count: Int,
+        firstFileName: String,
+        firstFileSize: Long,
+        transportLabel: String
+    ): Boolean {
+        var accepted = false
+        val latch = CountDownLatch(1)
+        mainHandler.post {
+            if (isFinishing || isDestroyed) {
+                latch.countDown()
+                return@post
+            }
+            val summary = if (count > 1) "$count files starting with $firstFileName" else "$firstFileName (${formatFileSize(firstFileSize)})"
+            AlertDialog.Builder(this)
+                .setTitle("Incoming File ($transportLabel)")
+                .setMessage("Accept $summary from $peerName?")
+                .setCancelable(false)
+                .setPositiveButton("Accept") { _, _ ->
+                    accepted = true
+                    latch.countDown()
+                }
+                .setNegativeButton("Decline") { _, _ ->
+                    accepted = false
+                    latch.countDown()
+                }
+                .show()
+        }
+        try {
+            latch.await(30, TimeUnit.SECONDS)
+        } catch (_: Exception) {
+        }
+        return accepted
+    }
+
+    private fun createDestinationOutputStream(rawFileName: String): Pair<OutputStream, String> {
+        val safeName = rawFileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val treeUriStr = customSaveTreeUri
+        if (!treeUriStr.isNullOrBlank()) {
+            try {
+                val treeDoc = DocumentFile.fromTreeUri(this, Uri.parse(treeUriStr))
+                if (treeDoc != null && treeDoc.canWrite()) {
+                    treeDoc.findFile(safeName)?.delete()
+                    val created = treeDoc.createFile("application/octet-stream", safeName)
+                    if (created != null) {
+                        val stream = contentResolver.openOutputStream(created.uri)
+                        if (stream != null) {
+                            return Pair(stream, "$customSaveLabel/$safeName")
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/TShare")
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create Download entry")
+            val stream = contentResolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Could not open Download output stream")
+            return Pair(stream, "Downloads/TShare/$safeName")
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "TShare"
+            )
+            if (!dir.exists()) dir.mkdirs()
+            val outFile = File(dir, safeName)
+            return Pair(FileOutputStream(outFile), outFile.absolutePath)
+        }
+    }
+
+    private fun onBatchTransferFinished(
+        direction: String,
+        files: List<ShareBatchFile>,
+        transport: String,
+        peerName: String,
+        savedPath: String?
+    ) {
+        mainHandler.post {
+            transferInProgress = false
+            progressTransferPage.isIndeterminate = false
+            progressTransferPage.progress = 100
+            tvTransferPercent.text = "100%"
+            tvTransferPageTitle.text = "$direction Complete"
+            tvTransferDetail.text = if (savedPath != null) {
+                "Saved to $savedPath"
+            } else {
+                "Delivered ${files.size} file(s) via $transport"
+            }
+            btnTransferAction.text = "Done"
+            renderTransferQueueList(files, files.size)
+
+            for (f in files) {
+                shareHistory.add(
+                    0,
+                    ShareTransferItem(
+                        id = "tr_${System.currentTimeMillis()}_${f.fileName}",
+                        fileName = f.fileName,
+                        fileSizeBytes = f.sizeBytes,
+                        direction = direction,
+                        transport = transport,
+                        peerName = peerName,
+                        status = "Completed",
+                        timestamp = currentTime(),
+                        savedPath = savedPath
+                    )
+                )
+            }
+            if (direction == "Sent") {
+                selectedBatchMap.clear()
+                updateBrowserSelectionBar()
+            }
+            showBanner(
+                "TShare $direction",
+                "${files.size} file(s) (${formatFileSize(files.sumOf { it.sizeBytes })}) via $transport"
+            )
+        }
+    }
+
+    private fun onTransferPageFailed(reason: String) {
+        mainHandler.post {
+            transferInProgress = false
+            progressTransferPage.isIndeterminate = false
+            tvTransferPageTitle.text = "Transfer Stopped"
+            tvTransferDetail.text = reason
+            btnTransferAction.text = "Back to TShare"
+            showBanner("TShare", reason)
+        }
+    }
+
+    // ==================== TSHARE HOME LEGACY / QUICK SCAN & HOST HELPERS ====================
 
     private fun updateShareModeUi() {
         val localIp = getLocalIpv4Address() ?: "127.0.0.1"
@@ -1574,14 +3352,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun toggleShareTcpReceiver() {
-        if (shareTcpServerSocket != null) {
-            try { shareTcpServerSocket?.close() } catch (_: Exception) {}
-            shareTcpServerSocket = null
-            updateShareModeUi()
-            showBanner("TShare", "File receiver stopped")
-            return
+    private fun updateShareSettingsUi() {
+        tvShareSavePath.text = customSaveLabel
+        etShareDeviceName.setText(username)
+        switchShareAutoAccept.isChecked = shareAutoAccept
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            btnShareAllFilesAccess.visibility = View.VISIBLE
+            btnShareAllFilesAccess.text = if (Environment.isExternalStorageManager()) {
+                "All Files Access: Granted"
+            } else {
+                "Grant All Files Access"
+            }
+        } else {
+            btnShareAllFilesAccess.visibility = View.GONE
         }
+    }
+
+    private fun startShareTcpListener() {
+        if (shareTcpServerSocket != null) return
+        ensureUdpDiscoveryResponderRunning()
 
         executor.execute {
             try {
@@ -1589,8 +3378,7 @@ class MainActivity : AppCompatActivity() {
                 shareTcpServerSocket = server
                 mainHandler.post {
                     updateShareModeUi()
-                    val ip = getLocalIpv4Address() ?: "0.0.0.0"
-                    showBanner("TShare", "Receiver listening on $ip:$SHARE_PORT")
+                    updateRadarCredentialsUi()
                 }
                 while (!server.isClosed) {
                     val client = server.accept()
@@ -1609,24 +3397,36 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun scanShareLanPeers() {
+    private fun scanShareLanPeers(intoScanPage: Boolean) {
         val localIp = getLocalIpv4Address()
         if (localIp == null || !localIp.contains('.')) {
-            showBanner("TShare", "Connect to Wi-Fi or AP Hotspot first")
+            showBanner("TShare", "Connect to Wi-Fi or host's Hotspot first")
+            if (intoScanPage) {
+                layoutScanPeerProgress.visibility = View.GONE
+                containerScanPeerList.removeAllViews()
+                addDiscoveryMessage(containerScanPeerList, "Not connected to Wi-Fi or Hotspot yet.")
+            }
             return
         }
         val prefix = localIp.substringBeforeLast('.')
-        containerSharePeers.removeAllViews()
-        addDiscoveryMessage(containerSharePeers, "Scanning ${shareTransport.label} ($prefix.x)...")
+        if (intoScanPage) {
+            layoutScanPeerProgress.visibility = View.VISIBLE
+            tvScanPeerProgressText.text = "Scanning ${shareTransport.label} ($prefix.x)..."
+            containerScanPeerList.removeAllViews()
+        } else {
+            containerSharePeers.removeAllViews()
+            addDiscoveryMessage(containerSharePeers, "Scanning ${shareTransport.label} ($prefix.x)...")
+        }
 
         executor.execute {
+            val udpNames = discoverPeersViaUdp(UDP_DISCOVER_TSHARE, UDP_HERE_TSHARE_PREFIX, prefix)
             val found = linkedSetOf<String>()
+            found.addAll(udpNames.keys)
+
             val candidates = linkedSetOf<String>()
-            if (shareTransport == ShareTransport.HOTSPOT) {
-                candidates.add("$prefix.1")
-                candidates.add("192.168.43.1")
-                candidates.add("192.168.49.1")
-            }
+            candidates.add("$prefix.1")
+            candidates.add("192.168.43.1")
+            candidates.add("192.168.49.1")
             for (host in 1..254) {
                 candidates.add("$prefix.$host")
             }
@@ -1648,24 +3448,40 @@ class MainActivity : AppCompatActivity() {
             pool.shutdown()
 
             mainHandler.post {
-                containerSharePeers.removeAllViews()
                 updateShareModeUi()
+                val targetContainer = if (intoScanPage) containerScanPeerList else containerSharePeers
+                if (intoScanPage) layoutScanPeerProgress.visibility = View.GONE
+                targetContainer.removeAllViews()
+
                 if (found.isEmpty()) {
                     addDiscoveryMessage(
-                        containerSharePeers,
-                        "No TShare receivers found on port $SHARE_PORT."
+                        targetContainer,
+                        "No TShare receivers found on $prefix.x:$SHARE_PORT. Ensure receiver tapped Receive."
                     )
                 } else {
                     for (ip in found) {
-                        addPeerRow(containerSharePeers, "TShare Peer ($ip)", "Port $SHARE_PORT • ${shareTransport.label}", "Select") {
+                        val udpInfo = udpNames[ip]
+                        val title = if (udpInfo != null) "${udpInfo.first} ($ip)" else "TShare Receiver ($ip)"
+                        val sub = if (udpInfo != null) "${udpInfo.second} • Port $SHARE_PORT" else "Port $SHARE_PORT • ${shareTransport.label}"
+                        addPeerRow(
+                            targetContainer,
+                            title,
+                            sub,
+                            if (intoScanPage) "Send" else "Select"
+                        ) {
                             targetShareIp = ip
+                            targetSharePeerLabel = udpInfo?.first ?: ip
                             targetShareBtDevice = null
                             etShareTargetIp.setText(ip)
-                            layoutShareTransferBox.visibility = View.VISIBLE
-                            btnShareSendFile.visibility = if (selectedShareUri != null) View.VISIBLE else View.GONE
-                            tvShareTargetPeer.text = "Target: $ip:$SHARE_PORT (${shareTransport.label})"
-                            updateShareModeUi()
-                            showBanner("TShare", "Selected receiver $ip")
+                            if (intoScanPage) {
+                                startSendBatchToCurrentTarget()
+                            } else {
+                                layoutShareTransferBox.visibility = View.VISIBLE
+                                btnShareSendFile.visibility = if (selectedBatchMap.isNotEmpty()) View.VISIBLE else View.GONE
+                                tvShareTargetPeer.text = "Target: $title"
+                                updateShareModeUi()
+                                showBanner("TShare", "Selected receiver $title")
+                            }
                         }
                     }
                 }
@@ -1674,10 +3490,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun toggleApHotspot() {
+    private fun toggleApHotspot(openRadarOnStart: Boolean) {
         if (localHotspotReservation != null) {
             try { localHotspotReservation?.close() } catch (_: Exception) {}
             localHotspotReservation = null
+            currentHotspotSsid = null
+            currentHotspotPass = null
             tvHotspotCredentials.visibility = View.GONE
             updateShareModeUi()
             showBanner("AP Hotspot", "Local hotspot stopped")
@@ -1719,6 +3537,8 @@ class MainActivity : AppCompatActivity() {
                         @Suppress("DEPRECATION")
                         reservation.wifiConfiguration?.preSharedKey ?: "(open)"
                     }
+                    currentHotspotSsid = ssid
+                    currentHotspotPass = passphrase
                     mainHandler.post {
                         val ip = getLocalIpv4Address() ?: "192.168.43.1"
                         tvHotspotCredentials.visibility = View.VISIBLE
@@ -1726,15 +3546,19 @@ class MainActivity : AppCompatActivity() {
                             "Hotspot Active!\nSSID: $ssid\nPassword: $passphrase\nReceiver IP: $ip:$SHARE_PORT"
                         updateShareModeUi()
                         if (shareTcpServerSocket == null) {
-                            toggleShareTcpReceiver()
+                            startShareTcpListener()
                         }
-                        showBanner("AP Hotspot Ready", "SSID: $ssid")
+                        if (openRadarOnStart || currentTab == Tab.SHARE_RECEIVE_RADAR) {
+                            updateRadarCredentialsUi()
+                        }
                     }
                 }
 
                 override fun onStopped() {
                     super.onStopped()
                     localHotspotReservation = null
+                    currentHotspotSsid = null
+                    currentHotspotPass = null
                     mainHandler.post {
                         tvHotspotCredentials.visibility = View.GONE
                         updateShareModeUi()
@@ -1745,19 +3569,13 @@ class MainActivity : AppCompatActivity() {
                     super.onFailed(reason)
                     mainHandler.post {
                         showBanner("AP Hotspot", "Opening system Hotspot settings (code $reason)")
-                        try {
-                            startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
-                        } catch (_: Exception) {
-                        }
+                        try { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } catch (_: Exception) {}
                     }
                 }
             }, mainHandler)
         } catch (_: Exception) {
             showBanner("AP Hotspot", "Opening system Hotspot settings")
-            try {
-                startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
-            } catch (_: Exception) {
-            }
+            try { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } catch (_: Exception) {}
         }
     }
 
@@ -1771,343 +3589,63 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (!hasBluetoothPermissions()) {
-            requestBluetoothPermissions()
-            return
+        ensureBluetoothReady {
+            val adapter = getBtAdapter() ?: return@ensureBluetoothReady
+            executor.execute {
+                try {
+                    val server = adapter.listenUsingRfcommWithServiceRecord(BT_SHARE_NAME, BT_SHARE_UUID)
+                    shareBtServerSocket = server
+                    mainHandler.post {
+                        updateShareModeUi()
+                        updateRadarCredentialsUi()
+                    }
+                    while (shareBtServerSocket != null) {
+                        val socket = server.accept()
+                        val peerName = socket.remoteDevice.name ?: socket.remoteDevice.address
+                        executor.execute {
+                            receiveFileFromBtSocket(socket, peerName)
+                        }
+                    }
+                } catch (_: Exception) {
+                    shareBtServerSocket = null
+                    mainHandler.post { updateShareModeUi() }
+                }
+            }
         }
+    }
 
-        val adapter = getBtAdapter()
-        if (adapter == null || !adapter.isEnabled) {
-            showBanner("TShare BT", "Enable Bluetooth on your device first")
-            return
-        }
-
-        executor.execute {
+    @SuppressLint("MissingPermission")
+    private fun scanShareBluetoothPeers(intoScanPage: Boolean) {
+        ensureBluetoothReady {
+            val adapter = getBtAdapter() ?: return@ensureBluetoothReady
+            btScanTargetIsShare = true
+            liveBtDevices.clear()
+            val paired = try { adapter.bondedDevices ?: emptySet() } catch (_: Exception) { emptySet() }
+            for (d in paired) {
+                liveBtDevices[d.address] = d
+            }
+            if (intoScanPage) {
+                layoutScanPeerProgress.visibility = View.VISIBLE
+                tvScanPeerProgressText.text = "Scanning nearby & paired Bluetooth devices..."
+            }
+            refreshBtDiscoveryUi()
             try {
-                val server = adapter.listenUsingRfcommWithServiceRecord(BT_SHARE_NAME, BT_SHARE_UUID)
-                shareBtServerSocket = server
-                mainHandler.post {
-                    updateShareModeUi()
-                    showBanner("TShare BT", "Bluetooth file receiver listening")
-                }
-                while (shareBtServerSocket != null) {
-                    val socket = server.accept()
-                    val peerName = socket.remoteDevice.name ?: socket.remoteDevice.address
-                    executor.execute {
-                        receiveFileFromBtSocket(socket, peerName)
-                    }
-                }
-            } catch (_: Exception) {
-                shareBtServerSocket = null
-                mainHandler.post { updateShareModeUi() }
-            }
+                if (adapter.isDiscovering) adapter.cancelDiscovery()
+                adapter.startDiscovery()
+            } catch (_: Exception) {}
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun scanShareBluetoothPeers() {
-        if (!hasBluetoothPermissions()) {
-            requestBluetoothPermissions()
-            return
-        }
-        val adapter = getBtAdapter()
-        if (adapter == null || !adapter.isEnabled) {
-            showBanner("TShare BT", "Enable Bluetooth on your device first")
-            return
-        }
-
-        containerSharePeers.removeAllViews()
-        val paired: Set<BluetoothDevice> = try { adapter.bondedDevices ?: emptySet() } catch (_: Exception) { emptySet() }
-        if (paired.isEmpty()) {
-            addDiscoveryMessage(containerSharePeers, "No paired Bluetooth devices found. Pair in Android settings first.")
-        } else {
-            for (device in paired) {
-                val name = device.name ?: "BT Device"
-                addPeerRow(containerSharePeers, name, device.address, "Select") {
-                    targetShareBtDevice = device
-                    targetShareIp = null
-                    layoutShareTransferBox.visibility = View.VISIBLE
-                    btnShareSendFile.visibility = if (selectedShareUri != null) View.VISIBLE else View.GONE
-                    tvShareTargetPeer.text = "Target: $name (Bluetooth)"
-                    updateShareModeUi()
-                    showBanner("TShare BT", "Target set to $name")
+    private fun requestBtDiscoverable() {
+        ensureBluetoothReady {
+            try {
+                val intent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
+                    putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300)
                 }
-            }
+                startActivity(intent)
+            } catch (_: Exception) {}
         }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun sendSelectedShareFile() {
-        val uri = selectedShareUri
-        val fileName = selectedShareFileName
-        val fileSize = selectedShareFileSize
-        if (uri == null || fileName == null) {
-            showBanner("TShare", "Choose a file first")
-            return
-        }
-
-        if (shareTransport == ShareTransport.BLUETOOTH) {
-            val btDev = targetShareBtDevice
-            if (btDev == null) {
-                showBanner("TShare BT", "Scan and select a paired Bluetooth device first")
-                return
-            }
-            if (!hasBluetoothPermissions()) {
-                requestBluetoothPermissions()
-                return
-            }
-            val peerName = btDev.name ?: btDev.address
-            layoutShareTransferBox.visibility = View.VISIBLE
-            btnShareSendFile.visibility = View.VISIBLE
-            progressShareTransfer.visibility = View.VISIBLE
-            progressShareTransfer.isIndeterminate = fileSize <= 0
-            progressShareTransfer.progress = 0
-            btnShareSendFile.isEnabled = false
-
-            executor.execute {
-                try {
-                    val socket = btDev.createRfcommSocketToServiceRecord(BT_SHARE_UUID)
-                    socket.connect()
-                    streamFileToOutput(uri, fileName, fileSize, peerName, socket.outputStream)
-                    socket.close()
-                    onShareTransferComplete(fileName, fileSize, "Sent", "Bluetooth", peerName, null)
-                } catch (_: Exception) {
-                    onShareTransferFailed("BT send failed: ensure $peerName has TShare BT Receiver active")
-                }
-            }
-        } else {
-            val ip = targetShareIp ?: etShareTargetIp.text.toString().trim().takeIf { it.isNotEmpty() }
-            if (ip == null) {
-                showBanner("TShare", "Scan for a nearby receiver or enter Receiver IP")
-                return
-            }
-            layoutShareTransferBox.visibility = View.VISIBLE
-            btnShareSendFile.visibility = View.VISIBLE
-            progressShareTransfer.visibility = View.VISIBLE
-            progressShareTransfer.isIndeterminate = fileSize <= 0
-            progressShareTransfer.progress = 0
-            btnShareSendFile.isEnabled = false
-            val transportLabel = shareTransport.label
-
-            executor.execute {
-                try {
-                    val socket = Socket()
-                    socket.connect(InetSocketAddress(ip, SHARE_PORT), 5000)
-                    streamFileToOutput(uri, fileName, fileSize, ip, socket.getOutputStream())
-                    socket.close()
-                    onShareTransferComplete(fileName, fileSize, "Sent", transportLabel, ip, null)
-                } catch (_: Exception) {
-                    onShareTransferFailed("Failed to send to $ip:$SHARE_PORT")
-                }
-            }
-        }
-    }
-
-    private fun streamFileToOutput(
-        uri: Uri,
-        fileName: String,
-        fileSize: Long,
-        peerName: String,
-        rawOut: OutputStream
-    ) {
-        val dos = DataOutputStream(BufferedOutputStream(rawOut))
-        dos.writeUTF(fileName)
-        dos.writeLong(fileSize)
-
-        var lastPct = -1
-        contentResolver.openInputStream(uri)?.use { input ->
-            val buffer = ByteArray(8192)
-            var sent = 0L
-            var read: Int
-            while (input.read(buffer).also { read = it } != -1) {
-                dos.write(buffer, 0, read)
-                sent += read
-                if (fileSize > 0) {
-                    val pct = ((sent * 100) / fileSize).toInt().coerceIn(0, 100)
-                    if (pct != lastPct) {
-                        lastPct = pct
-                        mainHandler.post {
-                            progressShareTransfer.progress = pct
-                            tvShareTargetPeer.text = "Sending to $peerName • $pct%"
-                        }
-                    }
-                }
-            }
-        } ?: throw IllegalStateException("Unable to open selected file")
-        dos.flush()
-    }
-
-    private fun receiveFileFromTcpSocket(socket: Socket, peerName: String, transportLabel: String) {
-        try {
-            socket.use { s ->
-                val rawIn = BufferedInputStream(s.getInputStream())
-                rawIn.mark(4)
-                val b0 = rawIn.read()
-                val b1 = rawIn.read()
-                if (b0 == -1 || b1 == -1) {
-                    // Port scan probe from peer — ignore quietly without showing transfer error
-                    return
-                }
-                rawIn.reset()
-                receiveFileFromStream(DataInputStream(rawIn), peerName, transportLabel)
-            }
-        } catch (_: Exception) {
-            onShareTransferFailed("Receive error from $peerName")
-        }
-    }
-
-    private fun receiveFileFromBtSocket(socket: BluetoothSocket, peerName: String) {
-        try {
-            socket.use { s ->
-                receiveFileFromStream(DataInputStream(BufferedInputStream(s.getInputStream())), peerName, "Bluetooth")
-            }
-        } catch (_: Exception) {
-            onShareTransferFailed("BT receive error from $peerName")
-        }
-    }
-
-    private fun receiveFileFromStream(dis: DataInputStream, peerName: String, transportLabel: String) {
-        val fileName = dis.readUTF().ifBlank { "received_${System.currentTimeMillis()}" }
-        val fileSize = dis.readLong()
-
-        mainHandler.post {
-            shareScannerExpanded = true
-            containerShareScannerBody.visibility = View.VISIBLE
-            arrowShareScanner.rotation = 0f
-            layoutShareTransferBox.visibility = View.VISIBLE
-            btnShareSendFile.visibility = View.GONE
-            tvShareSelectedFile.text = "Receiving: $fileName (${formatFileSize(fileSize)})"
-            tvShareTargetPeer.text = "From: $peerName ($transportLabel) • 0%"
-            progressShareTransfer.visibility = View.VISIBLE
-            progressShareTransfer.isIndeterminate = fileSize <= 0
-            progressShareTransfer.progress = 0
-            showBanner("TShare Receiving", "$fileName from $peerName")
-        }
-
-        val (outStream, savedLabel) = createDownloadsOutputStream(fileName)
-        var lastPct = -1
-        outStream.use { output ->
-            val buffer = ByteArray(8192)
-            var remaining = fileSize
-            var received = 0L
-            while (remaining > 0) {
-                val toRead = minOf(buffer.size.toLong(), remaining).toInt()
-                val read = dis.read(buffer, 0, toRead)
-                if (read == -1) break
-                output.write(buffer, 0, read)
-                received += read
-                remaining -= read
-                if (fileSize > 0) {
-                    val pct = ((received * 100) / fileSize).toInt().coerceIn(0, 100)
-                    if (pct != lastPct) {
-                        lastPct = pct
-                        mainHandler.post {
-                            progressShareTransfer.progress = pct
-                            tvShareTargetPeer.text = "From: $peerName ($transportLabel) • $pct%"
-                        }
-                    }
-                }
-            }
-            output.flush()
-        }
-
-        onShareTransferComplete(fileName, fileSize, "Received", transportLabel, peerName, savedLabel)
-    }
-
-    private fun createDownloadsOutputStream(rawFileName: String): Pair<OutputStream, String> {
-        val safeName = rawFileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
-                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/TShare")
-            }
-            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("Could not create Download entry")
-            val stream = contentResolver.openOutputStream(uri)
-                ?: throw IllegalStateException("Could not open Download output stream")
-            return Pair(stream, "Downloads/TShare/$safeName")
-        } else {
-            @Suppress("DEPRECATION")
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "TShare"
-            )
-            if (!dir.exists()) dir.mkdirs()
-            val outFile = File(dir, safeName)
-            return Pair(FileOutputStream(outFile), outFile.absolutePath)
-        }
-    }
-
-    private fun onShareTransferComplete(
-        fileName: String,
-        fileSize: Long,
-        direction: String,
-        transport: String,
-        peerName: String,
-        savedPath: String?
-    ) {
-        mainHandler.post {
-            progressShareTransfer.isIndeterminate = false
-            progressShareTransfer.progress = 100
-            tvShareSelectedFile.text = "$direction: $fileName (${formatFileSize(fileSize)})"
-            tvShareTargetPeer.text =
-                if (savedPath != null) "Saved to $savedPath" else "Completed via $transport"
-            btnShareSendFile.visibility = if (selectedShareUri != null) View.VISIBLE else View.GONE
-            btnShareSendFile.isEnabled = true
-
-            shareHistory.add(
-                0,
-                ShareTransferItem(
-                    id = "tr_${System.currentTimeMillis()}",
-                    fileName = fileName,
-                    fileSizeBytes = fileSize,
-                    direction = direction,
-                    transport = transport,
-                    peerName = peerName,
-                    status = "Completed",
-                    timestamp = currentTime(),
-                    savedPath = savedPath
-                )
-            )
-            showBanner("TShare $direction", "$fileName (${formatFileSize(fileSize)}) via $transport")
-
-            mainHandler.postDelayed({
-                progressShareTransfer.visibility = View.GONE
-            }, 1400)
-        }
-    }
-
-    private fun onShareTransferFailed(reason: String) {
-        mainHandler.post {
-            progressShareTransfer.isIndeterminate = false
-            progressShareTransfer.visibility = View.GONE
-            btnShareSendFile.visibility = if (selectedShareUri != null) View.VISIBLE else View.GONE
-            btnShareSendFile.isEnabled = true
-            showBanner("TShare Error", reason)
-        }
-    }
-
-    private fun showShareFilesDialog() {
-        val summary = if (shareHistory.isEmpty()) {
-            "No nearby transfers in this session yet.\nReceived files are saved to Downloads/TShare."
-        } else {
-            shareHistory.joinToString("\n\n") { item ->
-                val pathNote = if (item.savedPath != null) "\nSaved: ${item.savedPath}" else ""
-                "${item.direction}: ${item.fileName} (${formatFileSize(item.fileSizeBytes)})\n${item.transport} • ${item.peerName} • ${item.timestamp}$pathNote"
-            }
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Shared & Received Files")
-            .setMessage(summary)
-            .setPositiveButton("Open Downloads") { _, _ ->
-                try {
-                    startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
-                } catch (_: Exception) {
-                    showBanner("TShare", "Files saved in Downloads/TShare")
-                }
-            }
-            .setNegativeButton("Close", null)
-            .show()
     }
 
     private fun getFileDisplayName(uri: Uri): String {
@@ -2156,7 +3694,7 @@ class MainActivity : AppCompatActivity() {
         btPermissionLauncher.launch(perms)
     }
 
-    // ==================== BLUETOOTH HELPERS ====================
+    // ==================== BLUETOOTH HELPERS (AUTO-ON + LIVE DISCOVERY) ====================
 
     private fun hasBluetoothPermissions(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -2186,62 +3724,82 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("MissingPermission")
+    private fun ensureBluetoothReady(onReady: () -> Unit) {
+        if (!hasBluetoothPermissions()) {
+            pendingBtAction = { ensureBluetoothReady(onReady) }
+            requestBluetoothPermissions()
+            return
+        }
+        val adapter = getBtAdapter()
+        if (adapter == null) {
+            showBanner("Bluetooth", "Bluetooth is not supported on this device")
+            return
+        }
+        if (!adapter.isEnabled) {
+            pendingBtAction = onReady
+            try {
+                btEnableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            } catch (_: Exception) {
+                pendingBtAction = null
+                showBanner("Bluetooth", "Unable to prompt Bluetooth activation")
+            }
+            return
+        }
+        onReady()
+    }
+
+    @SuppressLint("MissingPermission")
     private fun toggleBluetoothHost() {
         if (btServerSocket != null) {
             try { btServerSocket?.close() } catch (_: Exception) {}
             btServerSocket = null
-            connHostModeLabel = null
             btnHostOptions.text = "HOST"
             tvStatus.text = "Status: Disconnected"
             showBanner("Bluetooth", "BT Host stopped")
             return
         }
 
-        if (!hasBluetoothPermissions()) {
-            requestBluetoothPermissions()
-            return
-        }
+        ensureBluetoothReady {
+            val adapter = getBtAdapter() ?: return@ensureBluetoothReady
+            btnHostOptions.text = "HOSTING (Bluetooth)"
+            tvStatus.text = "Status: Hosting Bluetooth"
+            showBanner("Bluetooth", "BT Host server started")
+            requestBtDiscoverable()
 
-        val adapter = getBtAdapter()
-        if (adapter == null || !adapter.isEnabled) {
-            showBanner("Bluetooth", "Enable Bluetooth on your device first")
-            return
-        }
-
-        connHostModeLabel = "Bluetooth"
-        btnHostOptions.text = "HOSTING (Bluetooth)"
-        tvStatus.text = "Status: Hosting Bluetooth"
-        showBanner("Bluetooth", "BT Host server started")
-
-        executor.execute {
-            try {
-                val server = adapter.listenUsingRfcommWithServiceRecord(BT_APP_NAME, BT_UUID)
-                btServerSocket = server
-                while (btServerSocket != null) {
-                    val socket = server.accept()
-                    val remoteName = socket.remoteDevice.name ?: socket.remoteDevice.address
-                    val remoteAddr = socket.remoteDevice.address
-                    executor.execute {
-                        handleBtSession(socket, remoteName, remoteAddr, isHost = true)
+            executor.execute {
+                try {
+                    val server = adapter.listenUsingRfcommWithServiceRecord(BT_APP_NAME, BT_UUID)
+                    btServerSocket = server
+                    while (btServerSocket != null) {
+                        val socket = server.accept()
+                        val remoteName = socket.remoteDevice.name ?: socket.remoteDevice.address
+                        val remoteAddr = socket.remoteDevice.address
+                        executor.execute {
+                            handleBtSession(socket, remoteName, remoteAddr, isHost = true)
+                        }
                     }
+                } catch (_: Exception) {
                 }
-            } catch (_: Exception) {
             }
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun connectToBtDevice(device: BluetoothDevice, displayName: String) {
-        tvStatus.text = "Status: Connecting BT to $displayName..."
-        executor.execute {
-            try {
-                val socket = device.createRfcommSocketToServiceRecord(BT_UUID)
-                socket.connect()
-                handleBtSession(socket, displayName, device.address, isHost = false)
-            } catch (_: Exception) {
-                mainHandler.post {
-                    tvStatus.text = "Status: Disconnected"
-                    showBanner("Bluetooth", "Could not connect to $displayName (ensure TChat BT Host is running)")
+        ensureBluetoothReady {
+            tvStatus.text = "Status: Connecting BT to $displayName..."
+            executor.execute {
+                try {
+                    val adapter = getBtAdapter()
+                    try { if (adapter?.isDiscovering == true) adapter.cancelDiscovery() } catch (_: Exception) {}
+                    val socket = device.createRfcommSocketToServiceRecord(BT_UUID)
+                    socket.connect()
+                    handleBtSession(socket, displayName, device.address, isHost = false)
+                } catch (_: Exception) {
+                    mainHandler.post {
+                        tvStatus.text = "Status: Disconnected"
+                        showBanner("Bluetooth", "Could not connect to $displayName (ensure TChat BT Host is running)")
+                    }
                 }
             }
         }
@@ -2280,7 +3838,7 @@ class MainActivity : AppCompatActivity() {
 
         mainHandler.post {
             tvStatus.text = "Status: Connected BT ($peerName)"
-            showBanner("Bluetooth", "Temp chat started with $peerName")
+            showBanner("Bluetooth", "Temp chat ready with $peerName")
             val thread = findOrCreateTempChat(peerName, "Bluetooth", endpointAddr)
             renderChatsList()
             openThread(thread)
@@ -2299,6 +3857,8 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
     }
+
+    // ==================== SHARED UI & THEME HELPERS ====================
 
     private fun addDiscoveryMessage(container: LinearLayout, message: String) {
         val tv = TextView(this).apply {
@@ -2369,6 +3929,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateUserDisplay() {
         tvUsername.text = username
         tvDrawerUser.text = "Logged in as: $username"
+        etShareDeviceName.setText(username)
     }
 
     private fun saveProfilePrefs() {
@@ -2432,6 +3993,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        stopRadarAnimation()
+        if (btDiscoveryReceiverRegistered) {
+            try { unregisterReceiver(btDiscoveryReceiver) } catch (_: Exception) {}
+            btDiscoveryReceiverRegistered = false
+        }
+        udpBeaconActive = false
+        try { udpBeaconSocket?.close() } catch (_: Exception) {}
         try { tcpServerSocket?.close() } catch (_: Exception) {}
         try { activeTcpSocket?.close() } catch (_: Exception) {}
         try { btServerSocket?.close() } catch (_: Exception) {}
@@ -2439,6 +4007,8 @@ class MainActivity : AppCompatActivity() {
         try { connHotspotReservation?.close() } catch (_: Exception) {}
         try { shareTcpServerSocket?.close() } catch (_: Exception) {}
         try { shareBtServerSocket?.close() } catch (_: Exception) {}
+        try { activeTransferSocket?.close() } catch (_: Exception) {}
+        try { activeTransferBtSocket?.close() } catch (_: Exception) {}
         try { localHotspotReservation?.close() } catch (_: Exception) {}
         executor.shutdownNow()
     }

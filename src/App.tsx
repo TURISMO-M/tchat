@@ -2,33 +2,47 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bluetooth,
+  Check,
   ChevronDown,
   ChevronUp,
   Compass,
   Download,
   Folder,
+  FolderOpen,
+  HardDrive,
   Info,
   Menu,
   MessageSquare,
   Monitor,
+  Music,
   Paperclip,
   Plus,
+  QrCode,
   Radio,
   RefreshCw,
   Reply,
+  Search,
   Send,
   Settings,
   Share2,
   SlidersHorizontal,
+  Smartphone,
+  Trash2,
+  Video,
   Wifi,
   X,
+  Image as ImageIcon,
+  FileText,
 } from 'lucide-react';
 import {
   BannerNotification,
+  BrowserCategory,
+  BrowserFileItem,
   ChatMessage,
   ChatThread,
   ConnectionMode,
   DiscoveredDevice,
+  ShareBatchFile,
   ShareTransferRecord,
   ShareTransportMode,
   TabId,
@@ -36,7 +50,9 @@ import {
 } from './types';
 import {
   INITIAL_THREADS,
+  MOCK_BROWSER_FILES,
   MOCK_BT_DEVICES,
+  MOCK_FOLDERS,
   MOCK_WIFI_DEVICES,
 } from './data/initialData';
 
@@ -45,11 +61,41 @@ const STORAGE_KEYS = {
   signedIn: 'tchat_google_signed_in',
   theme: 'tchat_theme_mode',
   threads: 'tchat_threads',
+  savePath: 'tshare_save_path',
+  autoAccept: 'tshare_auto_accept',
+  allFilesAccess: 'tshare_all_files_access',
 };
+
+const BROWSER_CATEGORIES: BrowserCategory[] = [
+  'RECENT',
+  'FILES',
+  'VIDEOS',
+  'APPS',
+  'PHOTOS',
+  'MUSIC',
+  'FOLDERS',
+];
 
 function formatNowTime(): string {
   const now = new Date();
   return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(1)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
+}
+
+function isRawAddress(name: string): boolean {
+  const clean = name.trim();
+  if (!clean) return true;
+  const ipv4 = /^\d+\.\d+\.\d+\.\d+$/;
+  const mac = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
+  return ipv4.test(clean) || mac.test(clean);
 }
 
 export default function App() {
@@ -59,6 +105,8 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [newChatModalOpen, setNewChatModalOpen] = useState(false);
+  const [deleteConfirmThread, setDeleteConfirmThread] =
+    useState<ChatThread | null>(null);
   const [splashVisible, setSplashVisible] = useState(true);
   const [splashFading, setSplashFading] = useState(false);
 
@@ -82,6 +130,7 @@ export default function App() {
   );
   const [isEditingUsername, setIsEditingUsername] = useState(false);
   const [usernameDraft, setUsernameDraft] = useState(username);
+  const [shareDeviceNameDraft, setShareDeviceNameDraft] = useState(username);
 
   // Chats & messages state
   const [threads, setThreads] = useState<ChatThread[]>(() => {
@@ -118,30 +167,66 @@ export default function App() {
     'Local Wi-Fi' | 'AP Hotspot' | 'Bluetooth' | null
   >(null);
   const [connScanMethod, setConnScanMethod] = useState<
-    'Local Network' | 'AP Hotspot' | 'Bluetooth'
+    'Local Network' | 'Join Hotspot' | 'Bluetooth'
   >('Local Network');
   const [connScanning, setConnScanning] = useState(false);
   const [connDevices, setConnDevices] = useState<DiscoveredDevice[]>([]);
   const [targetIp, setTargetIp] = useState('');
 
-  // TShare state
+  // Bluetooth radio simulation
+  const [bluetoothEnabled, setBluetoothEnabled] = useState(false);
+  const [btDiscoverable, setBtDiscoverable] = useState(false);
+
+  // TShare Settings & Storage state
+  const [customSavePath, setCustomSavePath] = useState<string>(
+    () => localStorage.getItem(STORAGE_KEYS.savePath) || 'Downloads/TShare'
+  );
+  const [changePathModalOpen, setChangePathModalOpen] = useState(false);
+  const [savePathDraft, setSavePathDraft] = useState(customSavePath);
+  const [shareAutoAccept, setShareAutoAccept] = useState<boolean>(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.autoAccept);
+    return saved === null ? true : saved === 'true';
+  });
+  const [allFilesAccessGranted, setAllFilesAccessGranted] = useState<boolean>(
+    () => localStorage.getItem(STORAGE_KEYS.allFilesAccess) === 'true'
+  );
+
+  // TShare Workflow & Subpage state
   const [shareTransport, setShareTransport] =
-    useState<ShareTransportMode>('LAN / Wi-Fi');
+    useState<ShareTransportMode>('Local Network');
+  const [methodPurpose, setMethodPurpose] = useState<'send' | 'receive'>('send');
+  const [browserOpenedFromFiles, setBrowserOpenedFromFiles] = useState(false);
+  const [browserCategory, setBrowserCategory] =
+    useState<BrowserCategory>('RECENT');
+  const [browserCurrentFolder, setBrowserCurrentFolder] = useState(
+    '/storage/emulated/0'
+  );
+  const [browserSearch, setBrowserSearch] = useState('');
+  const [customPickedFiles, setCustomPickedFiles] = useState<BrowserFileItem[]>(
+    []
+  );
+  const [selectedBatch, setSelectedBatch] = useState<ShareBatchFile[]>([]);
+
   const [shareReceiverActive, setShareReceiverActive] = useState(false);
   const [hotspotActive, setHotspotActive] = useState(false);
   const [shareScanning, setShareScanning] = useState(false);
   const [sharePeers, setSharePeers] = useState<DiscoveredDevice[]>([]);
   const [shareTargetPeer, setShareTargetPeer] = useState<string>('');
   const [shareManualIp, setShareManualIp] = useState('');
-  const [selectedShareFile, setSelectedShareFile] = useState<{
-    name: string;
-    sizeLabel: string;
-  } | null>(null);
-  const [shareTransferDirection, setShareTransferDirection] = useState<
-    'Sending' | 'Receiving' | null
-  >(null);
-  const [shareTransferLabel, setShareTransferLabel] = useState('');
-  const [shareProgress, setShareProgress] = useState<number | null>(null);
+  const [radarQrVisible, setRadarQrVisible] = useState(false);
+
+  // Dedicated Transfer Page state
+  const [transferDirection, setTransferDirection] = useState<
+    'Sending' | 'Receiving'
+  >('Sending');
+  const [transferActive, setTransferActive] = useState(false);
+  const [transferQueue, setTransferQueue] = useState<ShareBatchFile[]>([]);
+  const [transferIndex, setTransferIndex] = useState(0);
+  const [transferPercent, setTransferPercent] = useState(0);
+  const [transferSpeed, setTransferSpeed] = useState('0 MB/s');
+  const [transferPeerLabel, setTransferPeerLabel] = useState('');
+  const [transferStatusText, setTransferStatusText] = useState('');
+
   const [shareHistory, setShareHistory] = useState<ShareTransferRecord[]>([]);
   const [shareScannerExpanded, setShareScannerExpanded] = useState(true);
   const [shareFilesModalOpen, setShareFilesModalOpen] = useState(false);
@@ -149,6 +234,7 @@ export default function App() {
   // In-app sliding notification banner
   const [banner, setBanner] = useState<BannerNotification | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
+  const transferTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const shareFileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -179,6 +265,21 @@ export default function App() {
   }, [threads]);
 
   useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.savePath, customSavePath);
+  }, [customSavePath]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.autoAccept, String(shareAutoAccept));
+  }, [shareAutoAccept]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      STORAGE_KEYS.allFilesAccess,
+      String(allFilesAccessGranted)
+    );
+  }, [allFilesAccessGranted]);
+
+  useEffect(() => {
     if (activeTab === 'chat') {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
@@ -190,6 +291,14 @@ export default function App() {
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (transferTimerRef.current) {
+        window.clearInterval(transferTimerRef.current);
+      }
     };
   }, []);
 
@@ -221,18 +330,24 @@ export default function App() {
     setActiveTab(app === 'tshare' ? 'share' : 'home');
   };
 
+  // Quiet switch when swiping up on menu icon (no in-app notification banner)
   const toggleActiveAppQuick = () => {
     if (activeApp === 'tchat') {
       switchApp('tshare');
-      showBanner('Switched App', 'Opened TShare');
     } else {
       switchApp('tchat');
-      showBanner('Switched App', 'Opened TChat');
     }
   };
 
   const switchTab = (tab: TabId) => {
-    if (tab === 'share') {
+    if (
+      tab === 'share' ||
+      tab === 'share_method' ||
+      tab === 'share_browser' ||
+      tab === 'share_scan' ||
+      tab === 'share_radar' ||
+      tab === 'share_transfer'
+    ) {
       setActiveApp('tshare');
     } else if (tab === 'home' || tab === 'connections' || tab === 'chat') {
       setActiveApp('tchat');
@@ -240,6 +355,132 @@ export default function App() {
     setActiveTab(tab);
     setDrawerOpen(false);
     setModeMenuOpen(false);
+  };
+
+  const handleHeaderBack = () => {
+    if (activeTab === 'chat') {
+      switchTab('home');
+    } else if (activeTab === 'share_method') {
+      switchTab('share');
+    } else if (activeTab === 'share_browser') {
+      if (browserOpenedFromFiles) {
+        setBrowserOpenedFromFiles(false);
+        switchTab('share');
+      } else {
+        setMethodPurpose('send');
+        switchTab('share_method');
+      }
+    } else if (activeTab === 'share_scan') {
+      switchTab('share_browser');
+    } else if (activeTab === 'share_radar') {
+      setShareReceiverActive(false);
+      setHotspotActive(false);
+      setMethodPurpose('receive');
+      switchTab('share_method');
+    } else if (activeTab === 'share_transfer') {
+      if (transferTimerRef.current) {
+        window.clearInterval(transferTimerRef.current);
+        transferTimerRef.current = null;
+      }
+      setTransferActive(false);
+      switchTab('share');
+    }
+  };
+
+  // Unified Temp Chat matching by username across transport switches
+  const openUnifiedTempChat = (
+    peerName: string,
+    mode: ConnectionMode,
+    endpoint: string
+  ) => {
+    const cleanName = peerName.trim();
+    const hasUsername = !isRawAddress(cleanName);
+    const displayTitle = hasUsername ? cleanName : `${mode} (${endpoint})`;
+
+    let targetId = '';
+    setThreads((prev) => {
+      const existing = prev.find((t) => {
+        if (hasUsername) {
+          return (
+            t.peerUsername?.toLowerCase() === cleanName.toLowerCase() ||
+            t.title.toLowerCase() === cleanName.toLowerCase()
+          );
+        }
+        return t.endpoint === endpoint;
+      });
+
+      if (existing) {
+        targetId = existing.id;
+        const modeChanged = existing.mode !== mode;
+        const switchNotice: ChatMessage | null = modeChanged
+          ? {
+              id: `sys-${Date.now()}`,
+              sender: 'TChat',
+              text: `Switched connection to ${mode} (${endpoint}). Continuing chat with ${cleanName}.`,
+              timestamp: formatNowTime(),
+              isOwn: false,
+            }
+          : null;
+        return prev.map((t) =>
+          t.id === existing.id
+            ? {
+                ...t,
+                mode,
+                endpoint,
+                peerUsername: hasUsername ? cleanName : t.peerUsername,
+                title: hasUsername ? cleanName : t.title,
+                unreadCount: 0,
+                messages: switchNotice
+                  ? [...t.messages, switchNotice]
+                  : t.messages,
+              }
+            : t
+        );
+      }
+
+      const newId = `temp-${Date.now()}`;
+      targetId = newId;
+      const created: ChatThread = {
+        id: newId,
+        title: displayTitle,
+        mode,
+        endpoint,
+        peerUsername: hasUsername ? cleanName : undefined,
+        isTemp: true,
+        unreadCount: 0,
+        messages: [
+          {
+            id: `msg-conn-${Date.now()}`,
+            sender: displayTitle,
+            text: `Temporary chat established over ${mode} (${endpoint}).`,
+            timestamp: formatNowTime(),
+            isOwn: false,
+          },
+        ],
+      };
+      return [created, ...prev];
+    });
+
+    // React state updates batch; set active id on microtask
+    window.setTimeout(() => {
+      if (targetId) {
+        openThread(targetId);
+      }
+    }, 0);
+  };
+
+  const handleConfirmDeleteThread = () => {
+    if (!deleteConfirmThread) return;
+    const removed = deleteConfirmThread;
+    setThreads((prev) => prev.filter((t) => t.id !== removed.id));
+    if (activeThreadId === removed.id) {
+      setActiveThreadId('');
+      if (activeTab === 'chat') {
+        setActiveTab('home');
+      }
+    }
+    setDeleteConfirmThread(null);
+    showBanner('TChat', `Deleted ${removed.title}`);
   };
 
   const handleSendMessage = () => {
@@ -250,7 +491,9 @@ export default function App() {
     const newMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
       sender: username,
-      text: trimmed || (pendingAttachment ? `Shared ${pendingAttachment.name}` : ''),
+      text:
+        trimmed ||
+        (pendingAttachment ? `Shared ${pendingAttachment.name}` : ''),
       timestamp: formatNowTime(),
       isOwn: true,
       replyTo: replyingTo
@@ -278,7 +521,6 @@ export default function App() {
     setReplyingTo(null);
     setPendingAttachment(null);
 
-    // Simulated peer acknowledgement for interactive local/space demo
     window.setTimeout(() => {
       const peerName =
         currentMode === 'Space' ? 'Alex' : currentThreadTitle.split(' ')[0];
@@ -296,7 +538,10 @@ export default function App() {
           t.id === currentThreadId
             ? {
                 ...t,
-                unreadCount: activeTab === 'chat' && activeThreadId === currentThreadId ? 0 : t.unreadCount + 1,
+                unreadCount:
+                  activeTab === 'chat' && activeThreadId === currentThreadId
+                    ? 0
+                    : t.unreadCount + 1,
                 messages: [...t.messages, replyMsg],
               }
             : t
@@ -319,6 +564,7 @@ export default function App() {
       id: `thread-${Date.now()}`,
       title: formattedTitle,
       mode: newChatMode,
+      peerUsername: formattedTitle.startsWith('#') ? undefined : formattedTitle,
       endpoint:
         newChatMode === 'Space'
           ? 'Local Mesh Space'
@@ -351,93 +597,93 @@ export default function App() {
     showBanner('Network Info', `Local IP refreshed: ${nextIp}`);
   };
 
+  const ensureBtOn = (onReady: () => void) => {
+    if (!bluetoothEnabled) {
+      setBluetoothEnabled(true);
+      showBanner('Bluetooth', 'Turned on Bluetooth automatically');
+    }
+    onReady();
+  };
+
   const handleConnScan = (
-    method: 'Local Network' | 'AP Hotspot' | 'Bluetooth'
+    method: 'Local Network' | 'Join Hotspot' | 'Bluetooth'
   ) => {
-    setConnScanMethod(method);
-    setConnScanning(true);
-    setConnDevices([]);
-    window.setTimeout(() => {
-      const results: DiscoveredDevice[] =
-        method === 'Bluetooth'
-          ? MOCK_BT_DEVICES
-          : method === 'AP Hotspot'
-            ? [
-                {
-                  id: 'conn-ap-1',
-                  name: 'TChat Hotspot Device',
-                  address: '192.168.43.1',
-                  kind: 'wifi',
-                  signal: 'AP Hotspot · Connected device',
-                  connected: false,
-                },
-              ]
-            : MOCK_WIFI_DEVICES;
-      setConnDevices(results);
-      setConnScanning(false);
-      showBanner(
-        method,
-        `Found ${results.length} ${results.length === 1 ? 'device' : 'devices'}`
-      );
-    }, 650);
+    const executeScan = () => {
+      setConnScanMethod(method);
+      setConnScanning(true);
+      setConnDevices([]);
+      window.setTimeout(() => {
+        const results: DiscoveredDevice[] =
+          method === 'Bluetooth'
+            ? MOCK_BT_DEVICES
+            : method === 'Join Hotspot'
+              ? [
+                  {
+                    id: 'conn-ap-1',
+                    name: 'Alex',
+                    peerUsername: 'Alex',
+                    address: '192.168.43.1',
+                    kind: 'wifi',
+                    signal: 'Join Hotspot · Host AP',
+                    connected: false,
+                  },
+                ]
+              : MOCK_WIFI_DEVICES;
+        setConnDevices(results);
+        setConnScanning(false);
+        showBanner(
+          method,
+          `Found ${results.length} ${results.length === 1 ? 'device' : 'devices'}`
+        );
+      }, 550);
+    };
+
+    if (method === 'Bluetooth') {
+      ensureBtOn(executeScan);
+    } else {
+      executeScan();
+    }
   };
 
   const handleConnectPeer = (device: DiscoveredDevice) => {
     const mode: ConnectionMode =
-      device.kind === 'bluetooth'
-        ? 'Bluetooth'
-        : connScanMethod === 'AP Hotspot'
-          ? 'Local Wi-Fi'
-          : 'Local Wi-Fi';
+      device.kind === 'bluetooth' ? 'Bluetooth' : 'Local Wi-Fi';
+    const peerName = device.peerUsername || device.name;
 
     setConnDevices((prev) =>
       prev.map((d) => ({ ...d, connected: d.id === device.id }))
     );
-    setConnectionStatus(`Connected to ${device.name} (${mode})`);
-    showBanner(device.name, `Temp chat started via ${mode}`);
-
-    const existing = threads.find((t) => t.endpoint === device.address);
-    if (existing) {
-      openThread(existing.id);
-      return;
-    }
-
-    const peerThread: ChatThread = {
-      id: `peer-${device.id}-${Date.now()}`,
-      title: device.name,
-      mode,
-      endpoint: device.address,
-      unreadCount: 0,
-      messages: [
-        {
-          id: `msg-conn-${Date.now()}`,
-          sender: device.name,
-          text: `Temporary chat established over ${mode} (${device.address}).`,
-          timestamp: formatNowTime(),
-          isOwn: false,
-        },
-      ],
-    };
-    setThreads((prev) => [peerThread, ...prev]);
-    openThread(peerThread.id);
+    setConnectionStatus(`Connected to ${peerName} (${mode})`);
+    showBanner(peerName, `Temp chat ready via ${mode}`);
+    openUnifiedTempChat(peerName, mode, device.address);
   };
 
   const handleConnStartHost = (
     mode: 'Local Wi-Fi' | 'AP Hotspot' | 'Bluetooth' | null
   ) => {
     setConnHostModalOpen(false);
-    setConnHostingMode(mode);
-    if (!mode) {
-      setConnectionStatus('Disconnected');
-      showBanner('TChat Host', 'Stopped hosting');
-      return;
+    const applyHost = () => {
+      setConnHostingMode(mode);
+      if (!mode) {
+        setConnectionStatus('Disconnected');
+        showBanner('TChat Host', 'Stopped hosting');
+        return;
+      }
+      setConnectionStatus(
+        mode === 'Bluetooth'
+          ? 'Hosting Bluetooth RFCOMM'
+          : `Hosting ${mode} (${myIp}:8888)`
+      );
+      showBanner('TChat Host', `Hosting over ${mode}`);
+    };
+    if (mode === 'Bluetooth') {
+      ensureBtOn(() => {
+        setBtDiscoverable(true);
+        applyHost();
+      });
+    } else {
+      applyHost();
     }
-    setConnectionStatus(
-      mode === 'Bluetooth'
-        ? 'Hosting Bluetooth RFCOMM'
-        : `Hosting ${mode} (${myIp}:8888)`
-    );
-    showBanner('TChat Host', `Hosting over ${mode}`);
   };
 
   const handleConnectIp = () => {
@@ -448,31 +694,7 @@ export default function App() {
     }
     setConnectionStatus(`Connected (${ip})`);
     showBanner('TCP Connected', `Temp chat started with ${ip}`);
-
-    const existing = threads.find((t) => t.endpoint === ip);
-    if (existing) {
-      openThread(existing.id);
-      return;
-    }
-
-    const tcpThread: ChatThread = {
-      id: `tcp-${Date.now()}`,
-      title: `TCP ${ip}`,
-      mode: 'TCP IP',
-      endpoint: ip,
-      unreadCount: 0,
-      messages: [
-        {
-          id: `tcp-init-${Date.now()}`,
-          sender: `Peer (${ip})`,
-          text: `Temporary chat connected to host ${ip}.`,
-          timestamp: formatNowTime(),
-          isOwn: false,
-        },
-      ],
-    };
-    setThreads((prev) => [tcpThread, ...prev]);
-    openThread(tcpThread.id);
+    openUnifiedTempChat(ip, 'TCP IP', ip);
   };
 
   const handleGoogleSignIn = () => {
@@ -485,6 +707,7 @@ export default function App() {
       setIsGoogleSignedIn(true);
       setUsername(nextName);
       setUsernameDraft(nextName);
+      setShareDeviceNameDraft(nextName);
       localStorage.setItem(STORAGE_KEYS.signedIn, 'true');
       localStorage.setItem(STORAGE_KEYS.username, nextName);
       showBanner('Google Sign-In', `Signed in as ${nextName}`);
@@ -495,6 +718,7 @@ export default function App() {
     const clean = usernameDraft.trim();
     if (!clean) return;
     setUsername(clean);
+    setShareDeviceNameDraft(clean);
     setIsEditingUsername(false);
     localStorage.setItem(STORAGE_KEYS.username, clean);
     showBanner('Profile', `Username updated to ${clean}`);
@@ -510,6 +734,7 @@ export default function App() {
     setIsGoogleSignedIn(false);
     setUsername('User');
     setUsernameDraft('User');
+    setShareDeviceNameDraft('User');
     setConnectionStatus('Disconnected');
     localStorage.setItem(STORAGE_KEYS.signedIn, 'false');
     localStorage.setItem(STORAGE_KEYS.username, 'User');
@@ -529,61 +754,215 @@ export default function App() {
   const handleAttachmentChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const kb = Math.max(1, Math.round(file.size / 1024));
     setPendingAttachment({
       name: file.name,
-      sizeLabel: kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`,
+      sizeLabel: formatSize(file.size),
     });
     e.target.value = '';
   };
 
-  const handleShareFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const kb = Math.max(1, Math.round(file.size / 1024));
-    const picked = {
-      name: file.name,
-      sizeLabel: kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`,
-    };
-    setSelectedShareFile(picked);
-    e.target.value = '';
+  // ==================== TSHARE FLOW HANDLERS ====================
 
-    const activeTarget = shareTargetPeer || shareManualIp.trim();
-    if (activeTarget) {
-      handleSendShareFile(picked, activeTarget);
+  const handleOpenMethodPicker = (purpose: 'send' | 'receive') => {
+    setMethodPurpose(purpose);
+    setBrowserOpenedFromFiles(false);
+    switchTab('share_method');
+  };
+
+  const handleMethodSelected = (method: ShareTransportMode) => {
+    setShareTransport(method);
+    if (methodPurpose === 'send') {
+      if (method === 'Bluetooth') {
+        ensureBtOn(() => {
+          setBrowserCategory('RECENT');
+          switchTab('share_browser');
+        });
+      } else {
+        setBrowserCategory('RECENT');
+        switchTab('share_browser');
+      }
     } else {
-      showBanner('TShare', `Selected ${picked.name}. Select a peer or Connect IP.`);
+      // Receive flow -> Receive Radar screen
+      const startRadar = () => {
+        setShareReceiverActive(true);
+        setRadarQrVisible(false);
+        if (method === 'AP Hotspot') {
+          setHotspotActive(true);
+        }
+        if (method === 'Bluetooth') {
+          setBtDiscoverable(true);
+        }
+        switchTab('share_radar');
+      };
+
+      if (method === 'Bluetooth') {
+        ensureBtOn(startRadar);
+      } else {
+        startRadar();
+      }
     }
   };
 
-  const handleScanSharePeers = (modeOverride?: ShareTransportMode) => {
+  const handleShareFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+
+    const addedBrowserItems: BrowserFileItem[] = files.map((file, idx) => ({
+      id: `picked-${Date.now()}-${idx}`,
+      name: file.name,
+      subtitle: `Local File • ${formatSize(file.size)}`,
+      sizeBytes: file.size,
+      sizeLabel: formatSize(file.size),
+      category: 'FILES',
+      folderPath: '/storage/emulated/0/Download',
+      isRecent: true,
+    }));
+
+    setCustomPickedFiles((prev) => [...addedBrowserItems, ...prev]);
+    setSelectedBatch((prev) => [
+      ...prev,
+      ...addedBrowserItems.map((f) => ({
+        id: f.id,
+        name: f.name,
+        sizeBytes: f.sizeBytes,
+        sizeLabel: f.sizeLabel,
+      })),
+    ]);
+    e.target.value = '';
+    showBanner(
+      'Files Added',
+      `Added ${files.length} ${files.length === 1 ? 'file' : 'files'} to selection`
+    );
+  };
+
+  const toggleSelectBatchItem = (item: BrowserFileItem) => {
+    setSelectedBatch((prev) => {
+      const exists = prev.some((x) => x.id === item.id);
+      if (exists) {
+        return prev.filter((x) => x.id !== item.id);
+      }
+      return [
+        ...prev,
+        {
+          id: item.id,
+          name: item.name,
+          sizeBytes: item.sizeBytes,
+          sizeLabel: item.sizeLabel,
+        },
+      ];
+    });
+  };
+
+  const handleScanSharePeers = (
+    modeOverride?: ShareTransportMode,
+    openScanScreen = false
+  ) => {
     const activeMode = modeOverride ?? shareTransport;
-    if (modeOverride) {
-      setShareTransport(modeOverride);
+    const run = () => {
+      setShareTransport(activeMode);
+      if (!openScanScreen) {
+        setShareScannerExpanded(true);
+      } else {
+        switchTab('share_scan');
+      }
+      setShareScanning(true);
+      window.setTimeout(() => {
+        const results: DiscoveredDevice[] =
+          activeMode === 'Bluetooth'
+            ? MOCK_BT_DEVICES
+            : activeMode === 'Join Hotspot' || activeMode === 'AP Hotspot'
+              ? [
+                  {
+                    id: 'ap-1',
+                    name: 'Alex (Hotspot Host)',
+                    peerUsername: 'Alex',
+                    address: '192.168.43.1',
+                    kind: 'wifi',
+                    signal: 'Direct AP (-35 dBm)',
+                    connected: false,
+                  },
+                  ...MOCK_WIFI_DEVICES.slice(0, 1),
+                ]
+              : MOCK_WIFI_DEVICES;
+        setSharePeers(results);
+        setShareScanning(false);
+      }, 500);
+    };
+
+    if (activeMode === 'Bluetooth') {
+      ensureBtOn(run);
+    } else {
+      run();
     }
-    setShareScannerExpanded(true);
-    setShareScanning(true);
-    window.setTimeout(() => {
-      const results =
-        activeMode === 'Bluetooth'
-          ? MOCK_BT_DEVICES
-          : activeMode === 'AP Hotspot'
-            ? [
-                {
-                  id: 'ap-1',
-                  name: 'Hotspot Host (TShare)',
-                  address: '192.168.43.1',
-                  kind: 'wifi' as const,
-                  signal: 'Direct AP (-35 dBm)',
-                  connected: false,
-                },
-                ...MOCK_WIFI_DEVICES.slice(0, 1),
-              ]
-            : MOCK_WIFI_DEVICES;
-      setSharePeers(results);
-      setShareScanning(false);
-      showBanner('TShare', `Found ${results.length} nearby receivers`);
-    }, 550);
+  };
+
+  const startDedicatedTransfer = (
+    direction: 'Sending' | 'Receiving',
+    files: ShareBatchFile[],
+    peerLabel: string,
+    transportOverride?: ShareTransportMode
+  ) => {
+    if (files.length === 0) return;
+    if (transferTimerRef.current) {
+      window.clearInterval(transferTimerRef.current);
+    }
+    const modeUsed = transportOverride ?? shareTransport;
+    setTransferDirection(direction);
+    setTransferQueue(files);
+    setTransferIndex(0);
+    setTransferPercent(8);
+    setTransferSpeed(modeUsed === 'Bluetooth' ? '2.4 MB/s' : '28.6 MB/s');
+    setTransferPeerLabel(peerLabel);
+    setTransferStatusText(
+      direction === 'Sending'
+        ? `Sending via ${modeUsed} to ${peerLabel}`
+        : `Saving to ${customSavePath}`
+    );
+    setTransferActive(true);
+    switchTab('share_transfer');
+
+    let idx = 0;
+    let pct = 8;
+    transferTimerRef.current = window.setInterval(() => {
+      pct += 23;
+      if (pct >= 100) {
+        if (idx + 1 < files.length) {
+          idx += 1;
+          pct = 10;
+          setTransferIndex(idx);
+          setTransferPercent(pct);
+        } else {
+          if (transferTimerRef.current) {
+            window.clearInterval(transferTimerRef.current);
+            transferTimerRef.current = null;
+          }
+          setTransferPercent(100);
+          setTransferIndex(files.length);
+          setTransferActive(false);
+          setTransferStatusText(
+            direction === 'Sending'
+              ? `Delivered ${files.length} file(s) via ${modeUsed}`
+              : `Saved ${files.length} file(s) to ${customSavePath}`
+          );
+          const records: ShareTransferRecord[] = files.map((f, i) => ({
+            id: `tr-${Date.now()}-${i}`,
+            fileName: f.name,
+            sizeLabel: f.sizeLabel,
+            direction: direction === 'Sending' ? 'Sent' : 'Received',
+            transport: modeUsed,
+            peerName: peerLabel,
+            timestamp: formatNowTime(),
+            savedPath: direction === 'Receiving' ? customSavePath : undefined,
+          }));
+          setShareHistory((h) => [...records, ...h]);
+          if (direction === 'Sending') {
+            setSelectedBatch([]);
+          }
+        }
+      } else {
+        setTransferPercent(Math.min(100, pct));
+      }
+    }, 220);
   };
 
   const handleToggleHotspot = () => {
@@ -594,55 +973,101 @@ export default function App() {
     }
     showBanner(
       'AP Hotspot',
-      next ? 'Hotspot active: TShare-AP-8889 (192.168.43.1)' : 'Hotspot stopped'
+      next
+        ? 'Hotspot active: TShare-AP-8889 (192.168.43.1)'
+        : 'Hotspot stopped'
     );
   };
 
-  const handleSendShareFile = (
-    fileOverride?: { name: string; sizeLabel: string },
-    targetOverride?: string
-  ) => {
-    const fileToSend = fileOverride ?? selectedShareFile;
-    if (!fileToSend) {
-      showBanner('TShare', 'Choose a file first');
-      return;
+  const browserItems = useMemo(() => {
+    const combined = [...customPickedFiles, ...MOCK_BROWSER_FILES];
+    const q = browserSearch.trim().toLowerCase();
+
+    let filtered: BrowserFileItem[];
+    if (browserCategory === 'RECENT') {
+      filtered = combined.filter((i) => i.isRecent || i.category === 'APPS');
+    } else if (browserCategory === 'FOLDERS') {
+      filtered = combined.filter(
+        (i) => i.folderPath === browserCurrentFolder
+      );
+    } else {
+      filtered = combined.filter((i) => i.category === browserCategory);
     }
-    const target = targetOverride ?? (shareTargetPeer || shareManualIp.trim());
-    if (!target) {
-      showBanner('TShare', 'Select a nearby peer or enter Target Host IP');
-      return;
+
+    if (q) {
+      filtered = filtered.filter(
+        (i) =>
+          i.name.toLowerCase().includes(q) ||
+          i.subtitle.toLowerCase().includes(q)
+      );
     }
-    const modeAtSend = shareTransport;
-    setShareTransferDirection('Sending');
-    setShareTransferLabel(`${fileToSend.name} (${fileToSend.sizeLabel})`);
-    setShareProgress(15);
-    const interval = window.setInterval(() => {
-      setShareProgress((prev) => {
-        if (prev === null) return null;
-        if (prev >= 100) {
-          window.clearInterval(interval);
-          setShareProgress(null);
-          setShareTransferDirection(null);
-          const record: ShareTransferRecord = {
-            id: `tr-${Date.now()}`,
-            fileName: fileToSend.name,
-            sizeLabel: fileToSend.sizeLabel,
-            direction: 'Sent',
-            transport: modeAtSend,
-            peerName: target,
-            timestamp: formatNowTime(),
-          };
-          setShareHistory((h) => [record, ...h]);
-          showBanner(
-            'TShare Sent',
-            `${fileToSend.name} delivered via ${modeAtSend}`
-          );
-          return null;
+    return filtered;
+  }, [
+    customPickedFiles,
+    browserCategory,
+    browserCurrentFolder,
+    browserSearch,
+  ]);
+
+  const browserSubfolders = useMemo(() => {
+    if (browserCategory !== 'FOLDERS') return [];
+    const prefix =
+      browserCurrentFolder === '/'
+        ? '/'
+        : `${browserCurrentFolder}/`;
+    const directChildren = new Set<string>();
+    for (const f of MOCK_FOLDERS) {
+      if (f.startsWith(prefix)) {
+        const rest = f.slice(prefix.length);
+        const firstPart = rest.split('/')[0];
+        if (firstPart) {
+          directChildren.add(`${browserCurrentFolder}/${firstPart}`);
         }
-        return Math.min(100, prev + 25);
-      });
-    }, 180);
-  };
+      }
+    }
+    return Array.from(directChildren);
+  }, [browserCategory, browserCurrentFolder]);
+
+  const showBackArrow =
+    activeTab === 'chat' ||
+    activeTab === 'share_method' ||
+    activeTab === 'share_browser' ||
+    activeTab === 'share_scan' ||
+    activeTab === 'share_radar' ||
+    activeTab === 'share_transfer';
+
+  const headerTitle =
+    activeTab === 'chat' && activeThread
+      ? activeThread.title
+      : activeTab === 'share_method'
+        ? methodPurpose === 'send'
+          ? 'Send File'
+          : 'Receive File'
+        : activeTab === 'share_browser'
+          ? browserOpenedFromFiles
+            ? 'File Browser'
+            : 'Select Files'
+          : activeTab === 'share_scan'
+            ? 'Select Receiver'
+            : activeTab === 'share_radar'
+              ? 'Receive'
+              : activeTab === 'share_transfer'
+                ? transferActive
+                  ? 'Transferring'
+                  : 'Transfer Complete'
+                : activeApp === 'tshare'
+                  ? 'TShare'
+                  : 'TChat';
+
+  const initials =
+    username.trim().slice(0, 2).toUpperCase() || 'TC';
+
+  const hideBottomDock = activeTab === 'share_browser';
+
+  const totalSelectedBytes = selectedBatch.reduce(
+    (acc, f) => acc + f.sizeBytes,
+    0
+  );
 
   return (
     <div
@@ -662,12 +1087,12 @@ export default function App() {
           color: 'var(--on-primary-container)',
         }}
       >
-        {activeTab === 'chat' ? (
+        {showBackArrow ? (
           <button
             type="button"
-            onClick={() => switchTab('home')}
+            onClick={handleHeaderBack}
             className="mr-1 rounded-full p-1.5 transition hover:bg-black/10"
-            aria-label="Back to Spaces"
+            aria-label="Back"
           >
             <ArrowLeft className="h-6 w-6" />
           </button>
@@ -697,29 +1122,25 @@ export default function App() {
             }}
             className="touch-none rounded-full p-1 transition hover:bg-black/10"
             aria-label="Open navigation drawer or swipe up to switch apps"
-            title="Tap for menu • Swipe up to switch TChat / TShare"
+            title="Tap for menu • Swipe up to switch TChat / TShare quietly"
           >
             <Menu className="h-7 w-7" />
           </button>
         )}
 
-        <div className="ml-3 flex flex-1 flex-col">
-          <span className="text-[20px] font-bold leading-tight">
-            {activeTab === 'chat' && activeThread
-              ? activeThread.title
-              : activeApp === 'tshare'
-                ? 'TShare'
-                : 'TChat'}
+        <div className="ml-3 flex flex-1 flex-col min-w-0">
+          <span className="truncate text-[20px] font-bold leading-tight">
+            {headerTitle}
           </span>
           {activeTab === 'chat' && activeThread && (
-            <span className="text-[11px] opacity-75">
-              {activeThread.mode}
+            <span className="truncate text-[11px] opacity-75">
+              {activeThread.isTemp ? `Temp • ${activeThread.mode}` : activeThread.mode}
               {activeThread.endpoint ? ` • ${activeThread.endpoint}` : ''}
             </span>
           )}
         </div>
 
-        {/* Header Mode Swap Icon (visible in chat view as in activity_main.xml) */}
+        {/* Header Mode Swap Icon (visible in chat view) */}
         {activeTab === 'chat' && (
           <div className="relative">
             <button
@@ -801,7 +1222,7 @@ export default function App() {
 
       {/* MAIN CONTAINER FOR TABS */}
       <main className="relative flex-1 overflow-hidden">
-        {/* TAB 1: HOME */}
+        {/* TAB 1: TCHAT HOME (DELETABLE CHATS) */}
         {activeTab === 'home' && (
           <section className="relative flex h-full flex-col">
             <div className="px-4 py-2">
@@ -821,70 +1242,83 @@ export default function App() {
                   </div>
                 ) : (
                   threads.map((thread) => {
-                  const lastMsg = thread.messages[thread.messages.length - 1];
-                  return (
-                    <button
-                      key={thread.id}
-                      type="button"
-                      onClick={() => openThread(thread.id)}
-                      className="flex w-full items-center rounded-2xl p-3.5 text-left shadow-sm transition hover:brightness-105"
-                      style={{
-                        backgroundColor: 'var(--surface-variant)',
-                        border: '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#8A2BE2]/20 text-[#8A2BE2]">
-                        {thread.mode === 'Bluetooth' ? (
-                          <Bluetooth className="h-5 w-5" />
-                        ) : thread.mode === 'Local Wi-Fi' ||
-                          thread.mode === 'TCP IP' ? (
-                          <Wifi className="h-5 w-5" />
-                        ) : (
-                          <MessageSquare className="h-5 w-5" />
-                        )}
-                      </div>
-
-                      <div className="ml-3 min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-[15px] font-bold">
-                            {thread.title}
-                          </span>
-                          <span
-                            className="shrink-0 text-[11px]"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            {lastMsg?.timestamp || ''}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 flex items-center justify-between gap-2">
-                          <span
-                            className="truncate text-xs"
-                            style={{ color: 'var(--text-secondary)' }}
-                          >
-                            {lastMsg
-                              ? `${lastMsg.sender}: ${lastMsg.text}`
-                              : thread.mode}
-                          </span>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <span className="rounded-md bg-[#4A90E2]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#4A90E2]">
-                              {thread.mode}
-                            </span>
-                            {thread.unreadCount > 0 && (
-                              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#8A2BE2] px-1.5 text-[11px] font-bold text-white">
-                                {thread.unreadCount}
-                              </span>
+                    const lastMsg = thread.messages[thread.messages.length - 1];
+                    return (
+                      <div
+                        key={thread.id}
+                        className="flex w-full items-center rounded-2xl p-3 shadow-sm transition hover:brightness-105"
+                        style={{
+                          backgroundColor: 'var(--surface-variant)',
+                          border: '1px solid var(--border-subtle)',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openThread(thread.id)}
+                          className="flex min-w-0 flex-1 items-center text-left"
+                        >
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#8A2BE2]/20 text-[#8A2BE2]">
+                            {thread.mode === 'Bluetooth' ? (
+                              <Bluetooth className="h-5 w-5" />
+                            ) : thread.mode === 'Local Wi-Fi' ||
+                              thread.mode === 'TCP IP' ? (
+                              <Wifi className="h-5 w-5" />
+                            ) : (
+                              <MessageSquare className="h-5 w-5" />
                             )}
                           </div>
-                        </div>
+
+                          <div className="ml-3 min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-[15px] font-bold">
+                                {thread.title}
+                              </span>
+                              <span
+                                className="shrink-0 text-[11px]"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                {lastMsg?.timestamp || ''}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-2">
+                              <span
+                                className="truncate text-xs"
+                                style={{ color: 'var(--text-secondary)' }}
+                              >
+                                {lastMsg
+                                  ? `${lastMsg.sender}: ${lastMsg.text}`
+                                  : thread.mode}
+                              </span>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <span className="rounded-md bg-[#4A90E2]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#4A90E2]">
+                                  {thread.isTemp ? `Temp • ${thread.mode}` : thread.mode}
+                                </span>
+                                {thread.unreadCount > 0 && (
+                                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#8A2BE2] px-1.5 text-[11px] font-bold text-white">
+                                    {thread.unreadCount}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setDeleteConfirmThread(thread)}
+                          aria-label={`Delete ${thread.title}`}
+                          title="Delete chat"
+                          className="ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#8c83a6] transition hover:bg-red-500/15 hover:text-red-400"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
-                    </button>
-                  );
+                    );
                   })
                 )}
               </div>
             </div>
 
-            {/* FLOATING ACTION BUTTON (fabNewChat) */}
             <button
               type="button"
               onClick={() => setNewChatModalOpen(true)}
@@ -897,7 +1331,7 @@ export default function App() {
           </section>
         )}
 
-        {/* TAB 2: TCHAT CONNECTIONS (REDESIGNED) */}
+        {/* TAB 2: TCHAT CONNECTIONS */}
         {activeTab === 'connections' && (
           <section className="h-full overflow-y-auto px-3 pt-2 pb-24">
             <div className="mx-auto flex max-w-3xl flex-col gap-3.5">
@@ -979,19 +1413,19 @@ export default function App() {
                   <button
                     type="button"
                     disabled={connScanning}
-                    onClick={() => handleConnScan('AP Hotspot')}
+                    onClick={() => handleConnScan('Join Hotspot')}
                     className="flex aspect-square flex-col items-center justify-center rounded-[15px] border p-2 text-center transition hover:brightness-110 disabled:opacity-60"
                     style={{
                       backgroundColor: 'var(--surface-elevated)',
                       borderColor:
-                        connScanMethod === 'AP Hotspot'
+                        connScanMethod === 'Join Hotspot'
                           ? '#8937E8'
                           : 'var(--border-subtle)',
                     }}
                   >
                     <Wifi className="h-6 w-6 text-[#9E63F5]" />
                     <span className="mt-2.5 text-[12px] font-bold leading-tight">
-                      Scan AP
+                      Join
                       <br />
                       Hotspot
                     </span>
@@ -1036,7 +1470,7 @@ export default function App() {
                         {connScanning
                           ? 'Searching...'
                           : connDevices.length === 0
-                            ? 'No devices yet'
+                            ? 'Tap a scan tile above (same username keeps the same chat)'
                             : `${connDevices.length} ${connDevices.length === 1 ? 'device' : 'devices'} found`}
                       </div>
                     </div>
@@ -1124,7 +1558,7 @@ export default function App() {
                             onClick={() => handleConnectPeer(dev)}
                             className="shrink-0 rounded-full bg-[#8937E8] px-3.5 py-2 text-[11px] font-bold text-white transition active:scale-95"
                           >
-                            {dev.connected ? 'Open Chat' : 'Connect'}
+                            Connect
                           </button>
                         </div>
                       ))}
@@ -1164,7 +1598,6 @@ export default function App() {
         {/* TAB 3: ACTIVE CHAT */}
         {activeTab === 'chat' && activeThread && (
           <section className="flex h-full flex-col pb-[74px]">
-            {/* Reply Preview Bar */}
             {replyingTo && (
               <div
                 className="flex items-center justify-between px-3 py-2"
@@ -1185,7 +1618,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Messages RecyclerView */}
             <div className="flex-1 overflow-y-auto p-3">
               <div className="mx-auto flex max-w-3xl flex-col gap-2.5">
                 {activeThread.messages.map((msg) => (
@@ -1258,7 +1690,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Pending attachment pill */}
             {pendingAttachment && (
               <div
                 className="mx-3 mb-1 flex items-center justify-between rounded-xl px-3 py-1.5 text-xs"
@@ -1281,7 +1712,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Input Field & Attachments Bar */}
             <div
               className="flex items-center gap-1 px-2 py-2"
               style={{
@@ -1330,87 +1760,236 @@ export default function App() {
           </section>
         )}
 
-        {/* TAB 4: SETTINGS */}
+        {/* TAB 4: SETTINGS (DIFFERENT CARD FOR TCHAT VS TSHARE) */}
         {activeTab === 'settings' && (
           <section className="h-full overflow-y-auto p-4 pb-24">
             <div className="mx-auto flex max-w-3xl flex-col gap-4">
-              {/* Account & Profile Card */}
-              <div
-                className="rounded-2xl p-4 shadow-sm"
-                style={{
-                  backgroundColor: 'var(--surface-variant)',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <h2 className="text-lg font-bold">Account &amp; Profile</h2>
-
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  className="mt-3 w-full rounded-xl bg-[#4A90E2] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110"
+              {activeApp === 'tchat' ? (
+                <div
+                  className="rounded-2xl p-4 shadow-sm"
+                  style={{
+                    backgroundColor: 'var(--surface-variant)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
                 >
-                  {isGoogleSignedIn
-                    ? 'Signed In with Google (Disconnect)'
-                    : 'Sign In with Google'}
-                </button>
+                  <h2 className="text-lg font-bold">Account &amp; Profile</h2>
 
-                {!isEditingUsername ? (
-                  <div className="mt-3 flex items-center gap-2">
-                    <span className="flex-1 text-base font-medium">
-                      {username}
-                    </span>
+                  <button
+                    type="button"
+                    onClick={handleGoogleSignIn}
+                    className="mt-3 w-full rounded-xl bg-[#4A90E2] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110"
+                  >
+                    {isGoogleSignedIn
+                      ? 'Signed In with Google (Disconnect)'
+                      : 'Sign In with Google'}
+                  </button>
+
+                  {!isEditingUsername ? (
+                    <div className="mt-3 flex items-center gap-2">
+                      <span className="flex-1 text-base font-medium">
+                        {username}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUsernameDraft(username);
+                          setIsEditingUsername(true);
+                        }}
+                        className="rounded-xl bg-[#8A2BE2] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex flex-col gap-2">
+                      <input
+                        type="text"
+                        value={usernameDraft}
+                        onChange={(e) => setUsernameDraft(e.target.value)}
+                        placeholder="Username"
+                        className="w-full border-b bg-transparent px-1 py-2 text-sm outline-none focus:border-[#8A2BE2]"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={handleSaveUsername}
+                          className="flex-1 rounded-xl bg-[#8A2BE2] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingUsername(false)}
+                          className="flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition"
+                          style={{
+                            backgroundColor: 'var(--surface)',
+                            border: '1px solid var(--border-subtle)',
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleSaveProfile}
+                    className="mt-3 w-full rounded-xl bg-[#8A2BE2] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110"
+                  >
+                    Save Profile
+                  </button>
+                </div>
+              ) : (
+                <div
+                  className="rounded-2xl p-4 shadow-sm"
+                  style={{
+                    backgroundColor: 'var(--surface-variant)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <h2 className="text-lg font-bold">
+                    TShare Storage &amp; Transfer
+                  </h2>
+
+                  <div
+                    className="mt-3 text-xs font-bold"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    Save Files To
+                  </div>
+                  <div
+                    className="mt-1 rounded-xl px-3 py-2.5 text-sm font-bold text-[#5972F6]"
+                    style={{ backgroundColor: 'var(--inner-box)' }}
+                  >
+                    {customSavePath}
+                  </div>
+                  <div className="mt-2 flex gap-2">
                     <button
                       type="button"
                       onClick={() => {
-                        setUsernameDraft(username);
-                        setIsEditingUsername(true);
+                        setSavePathDraft(customSavePath);
+                        setChangePathModalOpen(true);
                       }}
-                      className="rounded-xl bg-[#8A2BE2] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110"
+                      className="flex-1 rounded-full bg-[#8937E8] py-2.5 text-xs font-bold text-white transition hover:brightness-110"
                     >
-                      Edit
+                      Change Path
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomSavePath('Downloads/TShare');
+                        showBanner('Save Path', 'Reset to Downloads/TShare');
+                      }}
+                      className="rounded-xl px-4 py-2 text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--surface-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      Default
                     </button>
                   </div>
-                ) : (
-                  <div className="mt-3 flex flex-col gap-2">
+
+                  <div
+                    className="mt-4 text-xs font-bold"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    Device Name
+                  </div>
+                  <div className="mt-1 flex gap-2">
                     <input
                       type="text"
-                      value={usernameDraft}
-                      onChange={(e) => setUsernameDraft(e.target.value)}
-                      placeholder="Username"
-                      className="w-full border-b bg-transparent px-1 py-2 text-sm outline-none focus:border-[#8A2BE2]"
+                      value={shareDeviceNameDraft}
+                      onChange={(e) => setShareDeviceNameDraft(e.target.value)}
+                      placeholder="Visible device name"
+                      className="flex-1 border-b bg-transparent px-1 py-1.5 text-sm outline-none focus:border-[#8937E8]"
                       style={{ borderColor: 'var(--border-subtle)' }}
                     />
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={handleSaveUsername}
-                        className="flex-1 rounded-xl bg-[#8A2BE2] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110"
-                      >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsEditingUsername(false)}
-                        className="flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition"
-                        style={{
-                          backgroundColor: 'var(--surface)',
-                          border: '1px solid var(--border-subtle)',
-                        }}
-                      >
-                        Cancel
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = shareDeviceNameDraft.trim();
+                        if (!clean) return;
+                        setUsername(clean);
+                        setUsernameDraft(clean);
+                        localStorage.setItem(STORAGE_KEYS.username, clean);
+                        showBanner('Device Name', `Updated to ${clean}`);
+                      }}
+                      className="rounded-xl bg-[#8937E8] px-4 py-2 text-xs font-bold text-white"
+                    >
+                      Save
+                    </button>
                   </div>
-                )}
 
-                <button
-                  type="button"
-                  onClick={handleSaveProfile}
-                  className="mt-3 w-full rounded-xl bg-[#8A2BE2] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110"
-                >
-                  Save Profile
-                </button>
-              </div>
+                  <div className="mt-4 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-bold">
+                        Auto-Accept Incoming Files
+                      </div>
+                      <div
+                        className="text-[11px]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Save incoming transfers without asking
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={shareAutoAccept}
+                      onClick={() => setShareAutoAccept((v) => !v)}
+                      className={`relative h-7 w-12 rounded-full transition ${
+                        shareAutoAccept ? 'bg-[#8937E8]' : 'bg-black/30'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${
+                          shareAutoAccept ? 'left-6' : 'left-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAllFilesAccessGranted((v) => !v);
+                      showBanner(
+                        'Permissions',
+                        !allFilesAccessGranted
+                          ? 'All Files Access granted for folder browsing'
+                          : 'All Files Access disabled'
+                      );
+                    }}
+                    className="mt-4 w-full rounded-xl py-2.5 text-xs font-semibold transition"
+                    style={{
+                      backgroundColor: 'var(--surface-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    {allFilesAccessGranted
+                      ? 'All Files Access: Granted'
+                      : 'Grant All Files Access'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShareHistory([]);
+                      showBanner('TShare', 'Transfer history cleared');
+                    }}
+                    className="mt-2 w-full rounded-xl py-2.5 text-xs font-semibold transition"
+                    style={{
+                      backgroundColor: 'var(--surface-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    Clear Transfer History ({shareHistory.length})
+                  </button>
+                </div>
+              )}
 
               {/* App Theme Card */}
               <div
@@ -1454,20 +2033,15 @@ export default function App() {
                 className="py-2 text-center text-xs"
                 style={{ color: 'var(--text-muted)' }}
               >
-                TChat Suite • Version 1.32.0
+                TChat Suite • Version 1.33.0
               </div>
             </div>
           </section>
         )}
-        {/* TAB 5: TSHARE HOME (MATCHES SCREENSHOT LAYOUT) */}
+
+        {/* TAB 5: TSHARE HOME */}
         {activeTab === 'share' && (
           <section className="h-full overflow-y-auto px-3 pt-2 pb-24">
-            <input
-              ref={shareFileInputRef}
-              type="file"
-              onChange={handleShareFilePicked}
-              className="hidden"
-            />
             <div className="mx-auto flex max-w-3xl flex-col gap-3.5">
               {/* 1. STATUS CARD */}
               <div
@@ -1481,15 +2055,13 @@ export default function App() {
                   <div className="text-[16px] font-bold leading-snug">
                     Status:{' '}
                     {shareReceiverActive
-                      ? `Receiving (${shareTransport})`
+                      ? `Listening (${shareTransport})`
                       : shareTargetPeer
                         ? `Target ${shareTargetPeer}`
                         : 'Disconnected'}
                   </div>
                   <div className="mt-2 text-[15px] font-bold text-[#5972F6]">
-                    {shareTransport === 'Bluetooth'
-                      ? 'Bluetooth RFCOMM: TShareBT'
-                      : `Your IP: ${hotspotActive ? '192.168.43.1' : myIp}`}
+                    Your IP: {hotspotActive ? '192.168.43.1' : myIp}
                   </div>
                 </div>
                 <button
@@ -1513,7 +2085,7 @@ export default function App() {
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={() => shareFileInputRef.current?.click()}
+                    onClick={() => handleOpenMethodPicker('send')}
                     className="flex flex-col items-center justify-center rounded-xl py-1 transition hover:opacity-90"
                   >
                     <div className="flex h-[60px] w-[60px] items-center justify-center rounded-full bg-[#8937E8] text-white shadow-md">
@@ -1524,16 +2096,7 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      const next = !shareReceiverActive;
-                      setShareReceiverActive(next);
-                      showBanner(
-                        'TShare Receiver',
-                        next
-                          ? `Listening on ${shareTransport === 'Bluetooth' ? 'Bluetooth RFCOMM' : `${hotspotActive ? '192.168.43.1' : myIp}:8889`}`
-                          : 'Receiver stopped'
-                      );
-                    }}
+                    onClick={() => handleOpenMethodPicker('receive')}
                     className="flex flex-col items-center justify-center rounded-xl py-1 transition hover:opacity-90"
                   >
                     <div
@@ -1552,7 +2115,11 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => setShareFilesModalOpen(true)}
+                    onClick={() => {
+                      setBrowserOpenedFromFiles(true);
+                      setBrowserCategory('FILES');
+                      switchTab('share_browser');
+                    }}
                     className="flex flex-col items-center justify-center rounded-xl py-1 transition hover:opacity-90"
                   >
                     <div className="flex h-[60px] w-[60px] items-center justify-center rounded-full bg-[#8937E8] text-white shadow-md">
@@ -1587,15 +2154,18 @@ export default function App() {
                 {shareScannerExpanded && (
                   <div className="mt-3.5 flex flex-col gap-3">
                     <div className="grid grid-cols-3 gap-2.5">
-                      {/* Scan Local Network */}
                       <button
                         type="button"
-                        onClick={() => handleScanSharePeers('LAN / Wi-Fi')}
+                        onClick={() =>
+                          handleScanSharePeers('Local Network', false)
+                        }
                         className="flex h-[112px] flex-col items-center justify-center rounded-[14px] border p-2 text-center transition hover:brightness-110"
                         style={{
-                          backgroundColor: isDarkTheme ? '#1E1730' : 'var(--surface)',
+                          backgroundColor: isDarkTheme
+                            ? '#1E1730'
+                            : 'var(--surface)',
                           borderColor:
-                            shareTransport === 'LAN / Wi-Fi'
+                            shareTransport === 'Local Network'
                               ? '#8937E8'
                               : isDarkTheme
                                 ? '#3D345C'
@@ -1610,14 +2180,18 @@ export default function App() {
                         </span>
                       </button>
 
-                      {/* Scan AP Hotspot */}
                       <button
                         type="button"
-                        onClick={() => handleScanSharePeers('AP Hotspot')}
+                        onClick={() =>
+                          handleScanSharePeers('Join Hotspot', false)
+                        }
                         className="flex h-[112px] flex-col items-center justify-center rounded-[14px] border p-2 text-center transition hover:brightness-110"
                         style={{
-                          backgroundColor: isDarkTheme ? '#1E1730' : 'var(--surface)',
+                          backgroundColor: isDarkTheme
+                            ? '#1E1730'
+                            : 'var(--surface)',
                           borderColor:
+                            shareTransport === 'Join Hotspot' ||
                             shareTransport === 'AP Hotspot'
                               ? '#8937E8'
                               : isDarkTheme
@@ -1627,19 +2201,22 @@ export default function App() {
                       >
                         <Wifi className="h-6 w-6 text-[#D4C9F0]" />
                         <span className="mt-2.5 text-[12px] font-bold leading-tight">
-                          Scan AP
+                          Join
                           <br />
                           Hotspot
                         </span>
                       </button>
 
-                      {/* Scan Bluetooth */}
                       <button
                         type="button"
-                        onClick={() => handleScanSharePeers('Bluetooth')}
+                        onClick={() =>
+                          handleScanSharePeers('Bluetooth', false)
+                        }
                         className="flex h-[112px] flex-col items-center justify-center rounded-[14px] border p-2 text-center transition hover:brightness-110"
                         style={{
-                          backgroundColor: isDarkTheme ? '#1E1730' : 'var(--surface)',
+                          backgroundColor: isDarkTheme
+                            ? '#1E1730'
+                            : 'var(--surface)',
                           borderColor:
                             shareTransport === 'Bluetooth'
                               ? '#8937E8'
@@ -1657,8 +2234,8 @@ export default function App() {
                       </button>
                     </div>
 
-                    {/* Optional AP Hotspot Toggle when Hotspot mode is chosen */}
-                    {shareTransport === 'AP Hotspot' && (
+                    {(shareTransport === 'Join Hotspot' ||
+                      shareTransport === 'AP Hotspot') && (
                       <div className="flex flex-col gap-2">
                         <button
                           type="button"
@@ -1668,7 +2245,9 @@ export default function App() {
                           }`}
                         >
                           <Radio className="h-4 w-4" />
-                          {hotspotActive ? 'Stop AP Hotspot' : 'Create AP Hotspot'}
+                          {hotspotActive
+                            ? 'Stop AP Hotspot'
+                            : 'Create AP Hotspot'}
                         </button>
                         {hotspotActive && (
                           <div
@@ -1689,45 +2268,6 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* Active Transfer Box (shown for both Sending and Receiving progress) */}
-                    {(selectedShareFile || shareProgress !== null || shareTransferDirection) && (
-                      <div
-                        className="rounded-xl p-3 text-xs"
-                        style={{ backgroundColor: 'var(--inner-box)' }}
-                      >
-                        <div className="font-semibold">
-                          {shareTransferDirection === 'Receiving'
-                            ? `Receiving: ${shareTransferLabel}`
-                            : selectedShareFile
-                              ? `Selected: ${selectedShareFile.name} (${selectedShareFile.sizeLabel})`
-                              : 'Transferring...'}
-                        </div>
-                        <div className="mt-1 text-[#5972F6]">
-                          {shareTransferDirection === 'Receiving'
-                            ? `Receiving via ${shareTransport} • ${shareProgress ?? 0}%`
-                            : `Target: ${shareTargetPeer || shareManualIp.trim() || 'Not selected'}`}
-                        </div>
-                        {shareProgress !== null && (
-                          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-black/25">
-                            <div
-                              className="h-full bg-[#8937E8] transition-all"
-                              style={{ width: `${shareProgress}%` }}
-                            />
-                          </div>
-                        )}
-                        {selectedShareFile && shareTransferDirection !== 'Receiving' && (
-                          <button
-                            type="button"
-                            onClick={() => handleSendShareFile()}
-                            className="mt-2.5 w-full rounded-full bg-[#8937E8] px-4 py-2 text-xs font-bold text-white transition hover:brightness-110"
-                          >
-                            Send Selected File Now
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Scanning indicator or Discovered Peers */}
                     {shareScanning && (
                       <div
                         className="text-center text-xs"
@@ -1766,19 +2306,42 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => {
-                                setShareTargetPeer(`${peer.name} (${peer.address})`);
+                                setShareTargetPeer(
+                                  `${peer.name} (${peer.address})`
+                                );
                                 if (peer.address.includes('.')) {
                                   setShareManualIp(peer.address);
                                 }
-                                showBanner('TShare', `Target set to ${peer.name}`);
+                                if (selectedBatch.length > 0) {
+                                  startDedicatedTransfer(
+                                    'Sending',
+                                    selectedBatch,
+                                    peer.name
+                                  );
+                                } else {
+                                  showBanner(
+                                    'TShare',
+                                    `Target set to ${peer.name}. Tap Send to pick files.`
+                                  );
+                                }
                               }}
                               className="shrink-0 rounded-full bg-[#8937E8] px-3 py-1 text-xs font-bold text-white"
                             >
-                              Select
+                              {selectedBatch.length > 0 ? 'Send' : 'Select'}
                             </button>
                           </div>
                         ))}
                       </div>
+                    )}
+
+                    {shareHistory.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShareFilesModalOpen(true)}
+                        className="rounded-xl py-2 text-xs font-semibold text-[#5972F6] transition hover:bg-black/10"
+                      >
+                        View Transfer History ({shareHistory.length})
+                      </button>
                     )}
                   </div>
                 )}
@@ -1811,9 +2374,12 @@ export default function App() {
                       return;
                     }
                     setShareTargetPeer(ip);
-                    showBanner('TShare', `Connected target IP: ${ip}`);
-                    if (selectedShareFile) {
-                      handleSendShareFile(selectedShareFile, ip);
+                    if (selectedBatch.length > 0) {
+                      startDedicatedTransfer('Sending', selectedBatch, ip);
+                    } else {
+                      setBrowserOpenedFromFiles(false);
+                      setBrowserCategory('RECENT');
+                      switchTab('share_browser');
                     }
                   }}
                   className="mt-3.5 h-12 w-full rounded-full bg-[#8937E8] text-[15px] font-bold text-white shadow-md transition hover:brightness-110"
@@ -1824,78 +2390,903 @@ export default function App() {
             </div>
           </section>
         )}
+
+        {/* TSHARE SUBPAGE A: SEND / RECEIVE METHOD PICKER */}
+        {activeTab === 'share_method' && (
+          <section className="h-full overflow-y-auto p-4 pb-24">
+            <div className="mx-auto flex max-w-2xl flex-col">
+              <h2 className="text-[22px] font-bold">
+                {methodPurpose === 'send'
+                  ? 'Send File Over:'
+                  : 'Receive File Over:'}
+              </h2>
+              <p
+                className="mt-1 mb-5 text-[13px]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {methodPurpose === 'send'
+                  ? 'Select transport first, then pick files and scan for the receiver.'
+                  : 'Choose how the sender will connect to your device.'}
+              </p>
+
+              <div className="flex flex-col gap-3">
+                <button
+                  type="button"
+                  onClick={() => handleMethodSelected('Local Network')}
+                  className="flex items-center gap-3.5 rounded-2xl border p-4 text-left transition hover:border-[#8937E8]"
+                  style={{
+                    backgroundColor: 'var(--surface-variant)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#8937E8]/15 text-[#9E63F5]">
+                    <Monitor className="h-6 w-6" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-base font-bold">Local Network</div>
+                    <div
+                      className="mt-0.5 text-xs"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {methodPurpose === 'send'
+                        ? 'Fast transfer on the same Wi-Fi or host Hotspot'
+                        : 'Listen on current Wi-Fi for incoming transfers'}
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleMethodSelected(
+                      methodPurpose === 'send' ? 'Join Hotspot' : 'AP Hotspot'
+                    )
+                  }
+                  className="flex items-center gap-3.5 rounded-2xl border p-4 text-left transition hover:border-[#8937E8]"
+                  style={{
+                    backgroundColor: 'var(--surface-variant)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#8937E8]/15 text-[#9E63F5]">
+                    <Wifi className="h-6 w-6" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-base font-bold">
+                      {methodPurpose === 'send' ? 'Join Hotspot' : 'AP Hotspot'}
+                    </div>
+                    <div
+                      className="mt-0.5 text-xs"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {methodPurpose === 'send'
+                        ? "Connect to receiver's Hotspot & scan Local Network"
+                        : 'Host an AP Hotspot and open the Receive radar screen'}
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleMethodSelected('Bluetooth')}
+                  className="flex items-center gap-3.5 rounded-2xl border p-4 text-left transition hover:border-[#8937E8]"
+                  style={{
+                    backgroundColor: 'var(--surface-variant)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#8937E8]/15 text-[#9E63F5]">
+                    <Bluetooth className="h-6 w-6" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-base font-bold">Bluetooth</div>
+                    <div
+                      className="mt-0.5 text-xs"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {methodPurpose === 'send'
+                        ? 'Auto-enables Bluetooth and discovers nearby devices'
+                        : 'Turns on Bluetooth + discoverable and listens for files'}
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TSHARE SUBPAGE B: IN-APP CATEGORIZED + FOLDER-TREE FILE BROWSER */}
+        {activeTab === 'share_browser' && (
+          <section className="flex h-full flex-col">
+            <input
+              ref={shareFileInputRef}
+              type="file"
+              multiple
+              onChange={handleShareFilePicked}
+              className="hidden"
+            />
+            <div className="px-3 pt-2.5">
+              {/* Search + System Picker Row */}
+              <div className="mx-auto flex max-w-3xl items-center gap-2">
+                <div
+                  className="flex flex-1 items-center gap-2 rounded-xl border px-3 py-2"
+                  style={{
+                    backgroundColor: 'var(--surface-variant)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <Search
+                    className="h-4 w-4 shrink-0"
+                    style={{ color: 'var(--text-muted)' }}
+                  />
+                  <input
+                    type="text"
+                    value={browserSearch}
+                    onChange={(e) => setBrowserSearch(e.target.value)}
+                    placeholder="Search files, apps, media..."
+                    className="w-full bg-transparent text-xs outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => shareFileInputRef.current?.click()}
+                  className="shrink-0 rounded-xl border px-3 py-2 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--surface-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  System
+                </button>
+              </div>
+
+              {/* Optional All-Files Access Banner */}
+              {!allFilesAccessGranted && (
+                <div
+                  className="mx-auto mt-2 flex max-w-3xl items-center justify-between gap-2 rounded-xl border px-3 py-2"
+                  style={{
+                    backgroundColor: 'var(--surface-variant)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <span
+                    className="text-[11px]"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    Enable All Files Access to browse every folder &amp; APK
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAllFilesAccessGranted(true);
+                      showBanner(
+                        'All Files Access',
+                        'Full folder and APK browsing enabled'
+                      );
+                    }}
+                    className="shrink-0 rounded-full bg-[#8937E8] px-3 py-1 text-[11px] font-bold text-white"
+                  >
+                    Allow
+                  </button>
+                </div>
+              )}
+
+              {/* 7 Category Tabs */}
+              <div className="mx-auto mt-2 flex max-w-3xl gap-1 overflow-x-auto pb-1">
+                {BROWSER_CATEGORIES.map((cat) => {
+                  const active = browserCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setBrowserCategory(cat)}
+                      className={`shrink-0 border-b-2 px-3 py-2 text-xs font-bold transition ${
+                        active
+                          ? 'border-[#8937E8] text-[#8937E8]'
+                          : 'border-transparent opacity-65 hover:opacity-100'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Folder Breadcrumb Bar */}
+              {browserCategory === 'FOLDERS' && (
+                <div
+                  className="mx-auto mt-1 flex max-w-3xl items-center gap-2 rounded-xl px-2.5 py-1.5"
+                  style={{ backgroundColor: 'var(--inner-box)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (browserCurrentFolder === '/storage/emulated/0') {
+                        return;
+                      }
+                      const parent =
+                        browserCurrentFolder.split('/').slice(0, -1).join('/') ||
+                        '/storage/emulated/0';
+                      setBrowserCurrentFolder(parent);
+                    }}
+                    className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: 'var(--surface-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  >
+                    Up
+                  </button>
+                  <span className="truncate text-xs font-semibold text-[#5972F6]">
+                    {browserCurrentFolder}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* File / Folder List */}
+            <div className="flex-1 overflow-y-auto px-3 py-2.5">
+              <div className="mx-auto flex max-w-3xl flex-col gap-2">
+                {browserCategory === 'FOLDERS' &&
+                  browserSubfolders.map((folder) => {
+                    const label = folder.split('/').pop() || folder;
+                    return (
+                      <button
+                        key={folder}
+                        type="button"
+                        onClick={() => setBrowserCurrentFolder(folder)}
+                        className="flex items-center gap-3 rounded-xl border p-2.5 text-left transition hover:border-[#8937E8]"
+                        style={{
+                          backgroundColor: 'var(--surface-variant)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#8937E8]/15 text-[#8937E8]">
+                          <FolderOpen className="h-5 w-5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-bold">
+                            {label}
+                          </div>
+                          <div
+                            className="truncate text-[11px]"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            Folder • Tap to open
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+
+                {browserItems.length === 0 && browserSubfolders.length === 0 ? (
+                  <div
+                    className="py-12 text-center text-xs"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    No matching files or apps found.
+                  </div>
+                ) : (
+                  browserItems.map((item) => {
+                    const checked = selectedBatch.some((s) => s.id === item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => toggleSelectBatchItem(item)}
+                        className="flex items-center gap-3 rounded-xl border p-2.5 text-left transition hover:border-[#8937E8]"
+                        style={{
+                          backgroundColor: 'var(--surface-variant)',
+                          borderColor: checked
+                            ? '#8937E8'
+                            : 'var(--border-subtle)',
+                        }}
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#5972F6]/15 text-[#5972F6]">
+                          {item.category === 'APPS' ? (
+                            <Smartphone className="h-5 w-5" />
+                          ) : item.category === 'VIDEOS' ? (
+                            <Video className="h-5 w-5" />
+                          ) : item.category === 'PHOTOS' ? (
+                            <ImageIcon className="h-5 w-5" />
+                          ) : item.category === 'MUSIC' ? (
+                            <Music className="h-5 w-5" />
+                          ) : (
+                            <FileText className="h-5 w-5" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-bold">
+                            {item.name}
+                          </div>
+                          <div
+                            className="truncate text-[11px]"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {item.subtitle}
+                          </div>
+                        </div>
+                        <div
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
+                            checked
+                              ? 'border-[#8937E8] bg-[#8937E8] text-white'
+                              : ''
+                          }`}
+                          style={
+                            checked
+                              ? undefined
+                              : { borderColor: 'var(--border-subtle)' }
+                          }
+                        >
+                          {checked && <Check className="h-3.5 w-3.5" />}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Sticky Bottom Selection Bar */}
+            <div
+              className="flex h-[62px] shrink-0 items-center justify-between gap-2 px-3.5 shadow-lg"
+              style={{
+                backgroundColor: 'var(--surface-variant)',
+                borderTop: '1px solid var(--border-subtle)',
+              }}
+            >
+              <span className="truncate text-sm font-bold">
+                {selectedBatch.length === 0
+                  ? '0 file(s) selected'
+                  : `${selectedBatch.length} file(s) • ${formatSize(totalSelectedBytes)}`}
+              </span>
+              <div className="flex items-center gap-2">
+                {selectedBatch.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBatch([])}
+                    className="rounded-xl border px-3 py-1.5 text-xs font-semibold"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedBatch.length === 0) {
+                      showBanner(
+                        'Select Files',
+                        'Tap at least one file or app to send'
+                      );
+                      return;
+                    }
+                    if (browserOpenedFromFiles) {
+                      setBrowserOpenedFromFiles(false);
+                      setMethodPurpose('send');
+                      switchTab('share_method');
+                    } else {
+                      handleScanSharePeers(shareTransport, true);
+                    }
+                  }}
+                  className="min-w-[104px] rounded-full bg-[#8937E8] px-5 py-2 text-sm font-bold uppercase text-white shadow transition hover:brightness-110"
+                >
+                  {browserOpenedFromFiles ? 'SEND' : 'NEXT'}
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TSHARE SUBPAGE C: SCAN RECEIVERS PAGE */}
+        {activeTab === 'share_scan' && (
+          <section className="h-full overflow-y-auto px-3.5 pt-3 pb-24">
+            <div className="mx-auto flex max-w-3xl flex-col gap-3.5">
+              <div
+                className="rounded-2xl p-4 shadow-md"
+                style={{
+                  backgroundColor: 'var(--surface-variant)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[17px] font-bold">
+                      Scanning Receivers ({shareTransport})
+                    </div>
+                    <div className="mt-0.5 text-xs font-semibold text-[#5972F6]">
+                      Ready to send {selectedBatch.length}{' '}
+                      {selectedBatch.length === 1 ? 'file' : 'files'} (
+                      {formatSize(totalSelectedBytes)})
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleScanSharePeers(shareTransport, true)}
+                    aria-label="Rescan receivers"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border"
+                    style={{
+                      backgroundColor: 'var(--surface-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  >
+                    <RefreshCw
+                      className={`h-4 w-4 ${shareScanning ? 'animate-spin' : ''}`}
+                    />
+                  </button>
+                </div>
+
+                {shareTransport === 'Join Hotspot' && (
+                  <div
+                    className="mt-3 rounded-xl px-3 py-2 text-xs"
+                    style={{
+                      backgroundColor: 'var(--inner-box)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    Join Hotspot: connect your Wi-Fi to the receiver&apos;s AP
+                    Hotspot, then tap any discovered host below.
+                  </div>
+                )}
+
+                {shareScanning && (
+                  <div
+                    className="mt-3 flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs"
+                    style={{
+                      backgroundColor: 'var(--inner-box)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#8937E8]/30 border-t-[#8937E8]" />
+                    <span>Scanning {shareTransport}...</span>
+                  </div>
+                )}
+
+                {!shareScanning && (
+                  <div className="mt-3 flex flex-col gap-2">
+                    {sharePeers.map((peer) => (
+                      <div
+                        key={peer.id}
+                        className="flex items-center justify-between rounded-xl border p-3"
+                        style={{
+                          backgroundColor: 'var(--surface-elevated)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        <div className="min-w-0 pr-2">
+                          <div className="truncate text-sm font-bold">
+                            {peer.name}
+                          </div>
+                          <div
+                            className="truncate text-[11px]"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {peer.address} • {peer.signal}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startDedicatedTransfer(
+                              'Sending',
+                              selectedBatch,
+                              peer.name
+                            )
+                          }
+                          className="shrink-0 rounded-full bg-[#8937E8] px-4 py-1.5 text-xs font-bold text-white transition active:scale-95"
+                        >
+                          Send
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div
+                className="rounded-2xl p-4 shadow-md"
+                style={{
+                  backgroundColor: 'var(--surface-variant)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <input
+                  type="text"
+                  value={shareManualIp}
+                  onChange={(e) => setShareManualIp(e.target.value)}
+                  placeholder="Or enter Receiver IP manually"
+                  className="w-full border-b bg-transparent pb-2.5 text-sm outline-none focus:border-[#8937E8]"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ip = shareManualIp.trim();
+                    if (!ip) {
+                      showBanner('TShare', 'Enter Receiver IP first');
+                      return;
+                    }
+                    startDedicatedTransfer('Sending', selectedBatch, ip);
+                  }}
+                  className="mt-3 h-11 w-full rounded-full bg-[#8937E8] text-sm font-bold text-white"
+                >
+                  Send to IP
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TSHARE SUBPAGE D: RECEIVE RADAR PAGE */}
+        {activeTab === 'share_radar' && (
+          <section className="h-full overflow-y-auto px-4 pt-4 pb-24">
+            <div className="mx-auto flex max-w-md flex-col items-center text-center">
+              <h2 className="mt-2 text-xl font-bold">
+                {shareTransport === 'AP Hotspot'
+                  ? 'Hotspot Ready!'
+                  : shareTransport === 'Bluetooth'
+                    ? 'Bluetooth Ready'
+                    : 'Waiting for Sender...'}
+              </h2>
+              <p
+                className="mt-1 text-xs"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {shareTransport === 'AP Hotspot'
+                  ? 'Join this hotspot and tap Local Network / Join Hotspot'
+                  : shareTransport === 'Bluetooth'
+                    ? 'Bluetooth • Listening on TShareBT'
+                    : 'Local Network • Listening for incoming files'}
+              </p>
+
+              {/* Concentric Pulsing Radar */}
+              <div className="relative my-6 flex h-52 w-52 items-center justify-center">
+                <div className="absolute inset-0 animate-ping rounded-full border-2 border-[#8937E8]/25 bg-[#8937E8]/5" />
+                <div className="absolute h-36 w-36 animate-pulse rounded-full border-2 border-[#8937E8]/40 bg-[#8937E8]/10" />
+                <div className="relative z-10 flex h-20 w-20 items-center justify-center rounded-full bg-[#8937E8] text-2xl font-bold text-white shadow-xl">
+                  {initials}
+                </div>
+              </div>
+
+              {/* Credentials + QR Code Card */}
+              <div
+                className="w-full rounded-2xl border p-4 shadow-md"
+                style={{
+                  backgroundColor: 'var(--surface-variant)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="text-xs leading-relaxed">
+                  {shareTransport === 'AP Hotspot' ? (
+                    <>
+                      <div>
+                        <strong>SSID:</strong> TShare-AP-8889
+                      </div>
+                      <div>
+                        <strong>Password:</strong> tshare-local-key
+                      </div>
+                      <div className="font-bold text-[#5972F6]">
+                        Receiver IP: 192.168.43.1:8889
+                      </div>
+                    </>
+                  ) : shareTransport === 'Bluetooth' ? (
+                    <>
+                      <div>
+                        <strong>Device Name:</strong> {username}
+                      </div>
+                      <div>
+                        <strong>Service:</strong> TShareBT
+                      </div>
+                      <div className="text-[#5972F6]">
+                        {btDiscoverable
+                          ? 'Discoverable for nearby senders'
+                          : 'Bluetooth Ready'}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <strong>Device:</strong> {username}
+                      </div>
+                      <div className="font-bold text-[#5972F6]">
+                        Receiver IP: {myIp}:8889
+                      </div>
+                      <div style={{ color: 'var(--text-muted)' }}>
+                        Save to: {customSavePath}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setRadarQrVisible((v) => !v)}
+                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--surface-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <QrCode className="h-4 w-4" />
+                  {radarQrVisible
+                    ? 'Hide Connection QR Code'
+                    : 'Show Connection QR Code'}
+                </button>
+
+                {radarQrVisible && (
+                  <div className="mt-3 flex flex-col items-center rounded-xl bg-white p-3">
+                    <div className="grid grid-cols-7 gap-1">
+                      {Array.from({ length: 49 }).map((_, idx) => {
+                        const r = Math.floor(idx / 7);
+                        const c = idx % 7;
+                        const isFinder =
+                          (r < 2 && c < 2) ||
+                          (r < 2 && c > 4) ||
+                          (r > 4 && c < 2);
+                        const filled = isFinder || (idx * 7 + 3) % 2 === 0;
+                        return (
+                          <div
+                            key={idx}
+                            className={`h-3 w-3 ${
+                              filled ? 'bg-black' : 'bg-white'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                    <span className="mt-2 text-[10px] font-semibold text-black">
+                      TShare • {shareTransport}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {shareTransport === 'Bluetooth' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBtDiscoverable(true);
+                    showBanner('Bluetooth', 'Device is discoverable for 300s');
+                  }}
+                  className="mt-3 w-full rounded-xl border py-2.5 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--surface-variant)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  Make Bluetooth Discoverable
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  startDedicatedTransfer(
+                    'Receiving',
+                    [
+                      {
+                        id: `rx-${Date.now()}`,
+                        name: 'Alex_Shared_Photos.zip',
+                        sizeBytes: 18_400_000,
+                        sizeLabel: '18.4 MB',
+                      },
+                    ],
+                    'Alex',
+                    shareTransport
+                  )
+                }
+                className="mt-3 w-full rounded-xl border py-2.5 text-xs font-semibold text-[#5972F6]"
+                style={{
+                  backgroundColor: 'var(--surface-variant)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                Test Incoming Transfer Preview
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShareReceiverActive(false);
+                  setHotspotActive(false);
+                  switchTab('share');
+                }}
+                className="mt-3 h-11 w-full rounded-full bg-[#8937E8] text-sm font-bold text-white"
+              >
+                Stop Receiving
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* TSHARE SUBPAGE E: DEDICATED SENDING / RECEIVING TRANSFER SCREEN */}
+        {activeTab === 'share_transfer' && (
+          <section className="h-full overflow-y-auto p-4 pb-24">
+            <div className="mx-auto flex max-w-2xl flex-col gap-4">
+              <div>
+                <h2 className="text-[22px] font-bold">
+                  {transferActive
+                    ? `${transferDirection} Files`
+                    : `${transferDirection === 'Sending' ? 'Sent' : 'Received'} Complete`}
+                </h2>
+                <div className="mt-1 text-xs font-bold text-[#5972F6]">
+                  {transferDirection === 'Sending' ? 'To' : 'From'}:{' '}
+                  {transferPeerLabel} ({shareTransport})
+                </div>
+              </div>
+
+              <div
+                className="rounded-2xl border p-4 shadow-md"
+                style={{
+                  backgroundColor: 'var(--surface-variant)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="text-xs font-bold text-[#8937E8]">
+                  File{' '}
+                  {Math.min(transferIndex + 1, Math.max(1, transferQueue.length))}{' '}
+                  of {Math.max(1, transferQueue.length)}
+                </div>
+                <div className="mt-1.5 truncate text-base font-bold">
+                  {transferQueue[
+                    Math.min(transferIndex, Math.max(0, transferQueue.length - 1))
+                  ]?.name || 'Completed'}
+                </div>
+
+                <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-black/25">
+                  <div
+                    className="h-full bg-[#8937E8] transition-all"
+                    style={{ width: `${transferPercent}%` }}
+                  />
+                </div>
+
+                <div className="mt-2 flex items-center justify-between text-xs">
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    {transferSpeed}
+                  </span>
+                  <span className="font-bold text-[#8937E8]">
+                    {transferPercent}%
+                  </span>
+                </div>
+
+                <div
+                  className="mt-2.5 text-xs"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {transferStatusText}
+                </div>
+              </div>
+
+              {/* Queue Rows */}
+              <div className="flex flex-col gap-2">
+                {transferQueue.map((item, idx) => {
+                  const statusLabel =
+                    idx < transferIndex || !transferActive
+                      ? 'Done'
+                      : idx === transferIndex
+                        ? 'Active'
+                        : item.sizeLabel;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between rounded-xl border px-3 py-2.5"
+                      style={{
+                        backgroundColor: 'var(--surface-variant)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      <span className="truncate pr-2 text-xs font-semibold">
+                        {item.name}
+                      </span>
+                      <span
+                        className="shrink-0 text-xs font-bold"
+                        style={{
+                          color:
+                            statusLabel === 'Done' || statusLabel === 'Active'
+                              ? '#8937E8'
+                              : 'var(--text-muted)',
+                        }}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (transferActive && transferTimerRef.current) {
+                    window.clearInterval(transferTimerRef.current);
+                    transferTimerRef.current = null;
+                    setTransferActive(false);
+                    setTransferStatusText('Transfer cancelled');
+                  } else {
+                    switchTab('share');
+                  }
+                }}
+                className="h-12 w-full rounded-full bg-[#8937E8] text-sm font-bold text-white shadow-md"
+              >
+                {transferActive ? 'Cancel Transfer' : 'Done'}
+              </button>
+            </div>
+          </section>
+        )}
       </main>
 
-      {/* FLOATING PILL BOTTOM NAVIGATION DOCK (TShare shows Home + Settings only; TChat shows Home + Connections + Settings) */}
-      <nav
-        aria-label="Primary Navigation"
-        className="pointer-events-none fixed bottom-4 left-0 right-0 z-20 flex justify-center"
-      >
-        <div
-          className="pointer-events-auto flex h-[54px] items-center gap-1.5 rounded-[27px] px-3 shadow-xl"
-          style={{ backgroundColor: 'var(--dock-bg)' }}
+      {/* FLOATING PILL BOTTOM NAVIGATION DOCK */}
+      {!hideBottomDock && (
+        <nav
+          aria-label="Primary Navigation"
+          className="pointer-events-none fixed bottom-4 left-0 right-0 z-20 flex justify-center"
         >
-          <button
-            type="button"
-            onClick={() =>
-              switchTab(activeApp === 'tshare' ? 'share' : 'home')
-            }
-            aria-label={activeApp === 'tshare' ? 'TShare Home' : 'Spaces and Home'}
-            className={`flex h-[38px] w-[76px] items-center justify-center rounded-full transition ${
-              activeApp === 'tshare'
-                ? activeTab === 'share'
-                  ? 'bg-[#8937E8] text-white'
-                  : ''
-                : activeTab === 'home' || activeTab === 'chat'
-                  ? 'bg-[#8937E8] text-white'
-                  : ''
-            }`}
-            style={
-              (activeApp === 'tshare' && activeTab === 'share') ||
-              (activeApp === 'tchat' &&
-                (activeTab === 'home' || activeTab === 'chat'))
-                ? undefined
-                : { color: 'var(--dock-inactive)' }
-            }
+          <div
+            className="pointer-events-auto flex h-[54px] items-center gap-1.5 rounded-[27px] px-3 shadow-xl"
+            style={{ backgroundColor: 'var(--dock-bg)' }}
           >
-            <Compass className="h-[22px] w-[22px]" />
-          </button>
-
-          {activeApp === 'tchat' && (
             <button
               type="button"
-              onClick={() => switchTab('connections')}
-              aria-label="Connections"
+              onClick={() =>
+                switchTab(activeApp === 'tshare' ? 'share' : 'home')
+              }
+              aria-label={activeApp === 'tshare' ? 'TShare Home' : 'Spaces and Home'}
               className={`flex h-[38px] w-[76px] items-center justify-center rounded-full transition ${
-                activeTab === 'connections' ? 'bg-[#8937E8] text-white' : ''
+                activeApp === 'tshare'
+                  ? activeTab !== 'settings'
+                    ? 'bg-[#8937E8] text-white'
+                    : ''
+                  : activeTab === 'home' || activeTab === 'chat'
+                    ? 'bg-[#8937E8] text-white'
+                    : ''
               }`}
               style={
-                activeTab === 'connections'
+                (activeApp === 'tshare' && activeTab !== 'settings') ||
+                (activeApp === 'tchat' &&
+                  (activeTab === 'home' || activeTab === 'chat'))
                   ? undefined
                   : { color: 'var(--dock-inactive)' }
               }
             >
-              <Share2 className="h-[22px] w-[22px]" />
+              <Compass className="h-[22px] w-[22px]" />
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={() => switchTab('settings')}
-            aria-label="Settings"
-            className={`flex h-[38px] w-[76px] items-center justify-center rounded-full transition ${
-              activeTab === 'settings' ? 'bg-[#8937E8] text-white' : ''
-            }`}
-            style={
-              activeTab === 'settings'
-                ? undefined
-                : { color: 'var(--dock-inactive)' }
-            }
-          >
-            <Settings className="h-[22px] w-[22px]" />
-          </button>
-        </div>
-      </nav>
+            {activeApp === 'tchat' && (
+              <button
+                type="button"
+                onClick={() => switchTab('connections')}
+                aria-label="Connections"
+                className={`flex h-[38px] w-[76px] items-center justify-center rounded-full transition ${
+                  activeTab === 'connections' ? 'bg-[#8937E8] text-white' : ''
+                }`}
+                style={
+                  activeTab === 'connections'
+                    ? undefined
+                    : { color: 'var(--dock-inactive)' }
+                }
+              >
+                <Share2 className="h-[22px] w-[22px]" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => switchTab('settings')}
+              aria-label="Settings"
+              className={`flex h-[38px] w-[76px] items-center justify-center rounded-full transition ${
+                activeTab === 'settings' ? 'bg-[#8937E8] text-white' : ''
+              }`}
+              style={
+                activeTab === 'settings'
+                  ? undefined
+                  : { color: 'var(--dock-inactive)' }
+              }
+            >
+              <Settings className="h-[22px] w-[22px]" />
+            </button>
+          </div>
+        </nav>
+      )}
 
       {/* LEFT SIDEBAR DRAWER MENU (ONLY TCHAT & TSHARE) */}
       {drawerOpen && (
@@ -1930,27 +3321,29 @@ export default function App() {
             <button
               type="button"
               onClick={() => switchApp('tchat')}
-              className={`rounded-lg p-3.5 text-left text-base font-bold transition hover:bg-[#8937E8]/15 ${
+              className={`flex items-center gap-2.5 rounded-lg p-3.5 text-left text-base font-bold transition hover:bg-[#8937E8]/15 ${
                 activeApp === 'tchat' ? 'text-[#8937E8]' : ''
               }`}
             >
-              💬 TChat
+              <MessageSquare className="h-5 w-5" />
+              <span>TChat</span>
             </button>
             <button
               type="button"
               onClick={() => switchApp('tshare')}
-              className={`mt-1 rounded-lg p-3.5 text-left text-base font-bold transition hover:bg-[#8937E8]/15 ${
+              className={`mt-1 flex items-center gap-2.5 rounded-lg p-3.5 text-left text-base font-bold transition hover:bg-[#8937E8]/15 ${
                 activeApp === 'tshare' ? 'text-[#8937E8]' : ''
               }`}
             >
-              📤 TShare (Nearby Files)
+              <HardDrive className="h-5 w-5" />
+              <span>TShare (Nearby Files)</span>
             </button>
 
             <p
               className="mt-2.5 px-3.5 text-[11px]"
               style={{ color: 'var(--text-muted)' }}
             >
-              Tip: Swipe up on the top-left menu button to switch apps.
+              Tip: Swipe up on the top-left menu button to switch apps quietly.
             </p>
 
             <div className="flex-1" />
@@ -1959,7 +3352,7 @@ export default function App() {
               className="mb-2 text-center text-[11px]"
               style={{ color: 'var(--text-muted)' }}
             >
-              v1.32.0
+              v1.33.0
             </div>
 
             <button
@@ -1973,7 +3366,140 @@ export default function App() {
         </div>
       )}
 
-      {/* NEW CHAT OR SPACE MODAL (triggered by fabNewChat) */}
+      {/* DELETE CHAT CONFIRMATION MODAL */}
+      {deleteConfirmThread && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setDeleteConfirmThread(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl p-5 shadow-2xl"
+            style={{
+              backgroundColor: 'var(--surface-variant)',
+              border: '1px solid var(--border-subtle)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-bold">Delete Chat</h3>
+            <p
+              className="mt-2 text-sm"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Delete conversation with &ldquo;{deleteConfirmThread.title}&rdquo;?
+            </p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmThread(null)}
+                className="flex-1 rounded-xl px-4 py-2 text-sm font-semibold"
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteThread}
+                className="flex-1 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CHANGE SAVE PATH MODAL (TSHARE SETTINGS) */}
+      {changePathModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setChangePathModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl p-5 shadow-2xl"
+            style={{
+              backgroundColor: 'var(--surface-variant)',
+              border: '1px solid var(--border-subtle)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-bold">Change Save Path</h3>
+            <p
+              className="mt-1 text-xs"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Choose where received files should be saved.
+            </p>
+
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {[
+                'Downloads/TShare',
+                'Documents/TShare',
+                'DCIM/TShare',
+                'Custom/SDCard/Shared',
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setSavePathDraft(preset)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                    savePathDraft === preset ? 'bg-[#8937E8] text-white' : ''
+                  }`}
+                  style={
+                    savePathDraft === preset
+                      ? undefined
+                      : {
+                          backgroundColor: 'var(--surface-elevated)',
+                          border: '1px solid var(--border-subtle)',
+                        }
+                  }
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="text"
+              value={savePathDraft}
+              onChange={(e) => setSavePathDraft(e.target.value)}
+              placeholder="Folder path"
+              className="mt-3 w-full rounded-xl border bg-transparent px-3 py-2 text-sm outline-none focus:border-[#8937E8]"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            />
+
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setChangePathModalOpen(false)}
+                className="flex-1 rounded-xl py-2 text-sm font-semibold"
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const clean = savePathDraft.trim() || 'Downloads/TShare';
+                  setCustomSavePath(clean);
+                  setChangePathModalOpen(false);
+                  showBanner('Save Path Updated', `Files will save to ${clean}`);
+                }}
+                className="flex-1 rounded-xl bg-[#8937E8] py-2 text-sm font-semibold text-white"
+              >
+                Save Path
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* NEW CHAT OR SPACE MODAL */}
       {newChatModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <form
@@ -2003,7 +3529,7 @@ export default function App() {
                 type="text"
                 value={newChatTitle}
                 onChange={(e) => setNewChatTitle(e.target.value)}
-                placeholder="e.g. #mesh-lobby or Jordan"
+                placeholder="e.g. #mesh-lobby or Alex"
                 autoFocus
                 className="mt-1 w-full rounded-xl border bg-transparent px-3 py-2 text-sm outline-none focus:border-[#8A2BE2]"
                 style={{ borderColor: 'var(--border-subtle)' }}
@@ -2062,7 +3588,8 @@ export default function App() {
           </form>
         </div>
       )}
-      {/* TSHARE FILES MODAL */}
+
+      {/* TSHARE HISTORY MODAL */}
       {shareFilesModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div
@@ -2089,7 +3616,7 @@ export default function App() {
                   className="py-6 text-center text-xs"
                   style={{ color: 'var(--text-muted)' }}
                 >
-                  No transfers yet. Use Send or Receive to transfer files nearby.
+                  No transfers yet.
                 </p>
               ) : (
                 <div className="flex flex-col gap-2">
@@ -2107,6 +3634,11 @@ export default function App() {
                       <div style={{ color: 'var(--text-muted)' }}>
                         {item.transport} • {item.peerName} • {item.timestamp}
                       </div>
+                      {item.savedPath && (
+                        <div className="text-[11px] text-[#5972F6]">
+                          Saved to: {item.savedPath}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -2240,7 +3772,7 @@ export default function App() {
           >
             Nearby Chat &amp; Direct File Share
           </div>
-          <div className="mt-6 text-xs font-bold text-[#8937E8]">v1.32.0</div>
+          <div className="mt-6 text-xs font-bold text-[#8937E8]">v1.33.0</div>
         </div>
       )}
     </div>
