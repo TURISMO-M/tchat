@@ -46,6 +46,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -1191,6 +1192,7 @@ class MainActivity : AppCompatActivity() {
                     super.onStarted(reservation)
                     connHotspotReservation = reservation
                     val ssid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        @Suppress("DEPRECATION")
                         reservation.softApConfiguration.ssid ?: "TChatAP"
                     } else {
                         @Suppress("DEPRECATION")
@@ -1705,6 +1707,7 @@ class MainActivity : AppCompatActivity() {
                     super.onStarted(reservation)
                     localHotspotReservation = reservation
                     val ssid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        @Suppress("DEPRECATION")
                         reservation.softApConfiguration.ssid ?: "AndroidShareAP"
                     } else {
                         @Suppress("DEPRECATION")
