@@ -12,6 +12,8 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -62,7 +64,20 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInClient
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
 import com.google.android.material.floatingactionbutton.FloatingActionButton
+import com.google.firebase.FirebaseApp
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import java.io.BufferedInputStream
@@ -119,6 +134,9 @@ class MainActivity : AppCompatActivity() {
         private const val UDP_DISCOVER_TSHARE = "TSHARE_DISCOVER_V1"
         private const val UDP_HERE_TCHAT_PREFIX = "TCHAT_HERE|"
         private const val UDP_HERE_TSHARE_PREFIX = "TSHARE_HERE|"
+        private const val FIRESTORE_DATABASE_ID = "ai-studio-tchat-cc28d8db-6dc7-411e-9b33-582a88ede428"
+        private const val WEB_CLIENT_ID = "55611421811-a5elo5miv4kaosf30265213hgpipe5s8.apps.googleusercontent.com"
+        private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     }
 
     private enum class ActiveApp { TCHAT, TSHARE }
@@ -156,6 +174,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var headerBar: View
     private lateinit var btnHeaderBack: ImageView
     private lateinit var tvHeaderTitle: TextView
+    private lateinit var tvHeaderSubtitle: TextView
     private lateinit var drawerMenu: View
     private lateinit var bottomFloatingDock: View
     private lateinit var btnOpenDrawer: ImageView
@@ -184,7 +203,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rvGlobalChats: LinearLayout
     private lateinit var fabNewChat: FloatingActionButton
 
-    // Connections Tab (TChat)
+    // Connections Tab (TChat + Online Channels)
+    private lateinit var btnConnGoogleStatus: Button
+    private lateinit var etOnlineChannelName: EditText
+    private lateinit var btnCreateOnlineChannel: Button
+    private lateinit var etOnlineJoinCode: EditText
+    private lateinit var btnJoinOnlineCode: Button
     private lateinit var tvStatus: TextView
     private lateinit var btnRefreshIp: ImageView
     private lateinit var tvMyIp: TextView
@@ -348,10 +372,19 @@ class MainActivity : AppCompatActivity() {
     private var username = "User"
     private var googleSignedIn = false
     private val threads = mutableListOf<ChatThread>()
+    private val onlineThreads = mutableListOf<ChatThread>()
     private var activeThread: ChatThread? = null
     private var replyingTo: ChatMessage? = null
     private lateinit var messageAdapter: ChatMessageAdapter
     private var lastConnScanMethod = "Local Network"
+
+    // Firebase Auth & Firestore Online Channels
+    private lateinit var firebaseAuth: FirebaseAuth
+    private lateinit var firestoreDb: FirebaseFirestore
+    private lateinit var googleSignInClient: GoogleSignInClient
+    private var joinedChannelsRegistration: ListenerRegistration? = null
+    private var activeChannelMessagesRegistration: ListenerRegistration? = null
+    private var pendingOnlineAction: (() -> Unit)? = null
 
     // TChat Networking State
     @Volatile
@@ -548,6 +581,51 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val googleSignInLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+        try {
+            val account = task.getResult(ApiException::class.java)
+            val idToken = account.idToken
+            if (idToken.isNullOrBlank()) {
+                pendingOnlineAction = null
+                showBanner("Google Sign-In", "Missing ID token (check SHA-1 & OAuth in Firebase)")
+                return@registerForActivityResult
+            }
+            val credential = GoogleAuthProvider.getCredential(idToken, null)
+            firebaseAuth.signInWithCredential(credential)
+                .addOnSuccessListener { authResult ->
+                    val user = authResult.user
+                    if (user != null) {
+                        syncUserProfileAndroid(user) { syncedName ->
+                            username = syncedName
+                            googleSignedIn = true
+                            updateUserDisplay()
+                            saveProfilePrefs()
+                            startJoinedChannelsListener(user.uid)
+                            showBanner("Google Sign-In", "Signed in as $syncedName")
+                            val pending = pendingOnlineAction
+                            pendingOnlineAction = null
+                            pending?.invoke()
+                        }
+                    }
+                }
+                .addOnFailureListener { e ->
+                    pendingOnlineAction = null
+                    showBanner("Google Sign-In Error", e.message ?: "Firebase sign-in failed")
+                }
+        } catch (e: ApiException) {
+            pendingOnlineAction = null
+            val reason = if (e.statusCode == 10) {
+                "Add debug SHA-1 in Firebase Console for com.retatox.rtoolz"
+            } else {
+                "Sign-in cancelled (code ${e.statusCode})"
+            }
+            showBanner("Google Sign-In", reason)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         currentThemeMode = prefs.getString(KEY_THEME, "dark") ?: "dark"
@@ -562,6 +640,15 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = !isNight
             isAppearanceLightNavigationBars = !isNight
         }
+
+        val firebaseApp = FirebaseApp.initializeApp(this) ?: FirebaseApp.getInstance()
+        firebaseAuth = FirebaseAuth.getInstance(firebaseApp)
+        firestoreDb = FirebaseFirestore.getInstance(firebaseApp, FIRESTORE_DATABASE_ID)
+        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestIdToken(WEB_CLIENT_ID)
+            .requestEmail()
+            .build()
+        googleSignInClient = GoogleSignIn.getClient(this, gso)
 
         username = prefs.getString(KEY_USERNAME, "User") ?: "User"
         customSaveTreeUri = prefs.getString(KEY_SHARE_SAVE_URI, null)
@@ -585,6 +672,7 @@ class MainActivity : AppCompatActivity() {
         renderChatsList()
         updateShareModeUi()
         updateShareSettingsUi()
+        restoreFirebaseSession()
         updateUserDisplay()
         updateThemeButtonsUi()
         switchTab(currentTab)
@@ -658,6 +746,7 @@ class MainActivity : AppCompatActivity() {
         headerBar = findViewById(R.id.headerBar)
         btnHeaderBack = findViewById(R.id.btnHeaderBack)
         tvHeaderTitle = findViewById(R.id.tvHeaderTitle)
+        tvHeaderSubtitle = findViewById(R.id.tvHeaderSubtitle)
         drawerMenu = findViewById(R.id.drawerMenu)
         bottomFloatingDock = findViewById(R.id.bottomFloatingDock)
         btnOpenDrawer = findViewById(R.id.btnOpenDrawer)
@@ -684,6 +773,11 @@ class MainActivity : AppCompatActivity() {
         rvGlobalChats = findViewById(R.id.rvGlobalChats)
         fabNewChat = findViewById(R.id.fabNewChat)
 
+        btnConnGoogleStatus = findViewById(R.id.btnConnGoogleStatus)
+        etOnlineChannelName = findViewById(R.id.etOnlineChannelName)
+        btnCreateOnlineChannel = findViewById(R.id.btnCreateOnlineChannel)
+        etOnlineJoinCode = findViewById(R.id.etOnlineJoinCode)
+        btnJoinOnlineCode = findViewById(R.id.btnJoinOnlineCode)
         tvStatus = findViewById(R.id.tvStatus)
         btnRefreshIp = findViewById(R.id.btnRefreshIp)
         tvMyIp = findViewById(R.id.tvMyIp)
@@ -925,6 +1019,15 @@ class MainActivity : AppCompatActivity() {
             handleHeaderOrSystemBack()
         }
 
+        tvHeaderSubtitle.setOnClickListener {
+            val code = activeThread?.joinCode
+            if (!code.isNullOrBlank()) {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("TChat Join Code", code))
+                showBanner("Code Copied", "Share code $code with friends")
+            }
+        }
+
         btnModeMenu.setOnClickListener { view ->
             val popup = PopupMenu(this, view)
             popup.menu.add("Space")
@@ -967,13 +1070,7 @@ class MainActivity : AppCompatActivity() {
             switchApp(ActiveApp.TSHARE)
         }
         btnDrawerLogout.setOnClickListener {
-            username = "User"
-            googleSignedIn = false
-            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putString(KEY_USERNAME, username)
-                .apply()
-            updateUserDisplay()
+            signOutGoogleAndReset()
             drawerLayout.closeDrawer(GravityCompat.START)
             showBanner("TChat", "Signed out to Guest User")
         }
@@ -981,7 +1078,30 @@ class MainActivity : AppCompatActivity() {
         // Home Tab
         fabNewChat.setOnClickListener { showCreateChatDialog() }
 
-        // Connections Tab (TChat)
+        // Connections Tab (Online Channels + Local Discovery)
+        btnConnGoogleStatus.setOnClickListener {
+            if (firebaseAuth.currentUser != null) {
+                showBanner("Google Account", "Signed in as $username")
+            } else {
+                ensureGoogleSignedInAndroid {}
+            }
+        }
+        btnCreateOnlineChannel.setOnClickListener {
+            val rawName = etOnlineChannelName.text.toString().trim()
+            if (rawName.isEmpty()) {
+                showBanner("Online Channel", "Enter a channel name first")
+            } else {
+                createOnlineChannelAndroid(rawName)
+            }
+        }
+        btnJoinOnlineCode.setOnClickListener {
+            val code = etOnlineJoinCode.text.toString().trim()
+            if (code.isEmpty()) {
+                showBanner("Join Channel", "Enter a joining code first")
+            } else {
+                joinOnlineChannelByCodeAndroid(code)
+            }
+        }
         btnRefreshIp.setOnClickListener {
             refreshIpDisplay()
             showBanner("Network", "Refreshed local IP address")
@@ -1200,29 +1320,11 @@ class MainActivity : AppCompatActivity() {
 
         // Settings Tab
         btnGoogleSignIn.setOnClickListener {
-            if (googleSignedIn) {
-                googleSignedIn = false
-                btnGoogleSignIn.text = "Sign In with Google"
-                showBanner("Account", "Disconnected local Google profile")
+            if (firebaseAuth.currentUser != null || googleSignedIn) {
+                signOutGoogleAndReset()
+                showBanner("Account", "Signed out of Google account")
             } else {
-                val input = EditText(this).apply {
-                    hint = "Display Name"
-                    setText(if (username == "User") "" else username)
-                }
-                AlertDialog.Builder(this)
-                    .setTitle("Google Profile Name")
-                    .setView(input)
-                    .setPositiveButton("Continue") { _, _ ->
-                        val name = input.text.toString().trim().ifEmpty { "TChat User" }
-                        username = name
-                        googleSignedIn = true
-                        btnGoogleSignIn.text = "Signed In: $name"
-                        updateUserDisplay()
-                        saveProfilePrefs()
-                        showBanner("Account", "Signed in as $name")
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
+                ensureGoogleSignedInAndroid {}
             }
         }
 
@@ -1237,6 +1339,9 @@ class MainActivity : AppCompatActivity() {
                 username = updated
                 updateUserDisplay()
                 saveProfilePrefs()
+                firebaseAuth.currentUser?.let { user ->
+                    updateDisplayNameInFirestore(user.uid, updated)
+                }
                 showBanner("Profile", "Username updated to $username")
             }
             layoutUsernameEdit.visibility = View.GONE
@@ -1248,6 +1353,9 @@ class MainActivity : AppCompatActivity() {
         }
         btnSaveProfile.setOnClickListener {
             saveProfilePrefs()
+            firebaseAuth.currentUser?.let { user ->
+                updateDisplayNameInFirestore(user.uid, username)
+            }
             showBanner("Profile", "Profile saved")
         }
 
@@ -1397,7 +1505,7 @@ class MainActivity : AppCompatActivity() {
         layoutShareReceiveRadarPage.visibility = if (tab == Tab.SHARE_RECEIVE_RADAR) View.VISIBLE else View.GONE
         layoutShareTransferPage.visibility = if (tab == Tab.SHARE_TRANSFER) View.VISIBLE else View.GONE
 
-        btnModeMenu.visibility = if (tab == Tab.CHAT) View.VISIBLE else View.GONE
+        btnModeMenu.visibility = if (tab == Tab.CHAT && activeThread?.isOnline != true) View.VISIBLE else View.GONE
 
         val showBackArrow = tab == Tab.CHAT || tab == Tab.SHARE_METHOD || tab == Tab.SHARE_BROWSER ||
             tab == Tab.SHARE_SCAN_PEER || tab == Tab.SHARE_RECEIVE_RADAR || tab == Tab.SHARE_TRANSFER
@@ -1411,6 +1519,13 @@ class MainActivity : AppCompatActivity() {
             Tab.SHARE_RECEIVE_RADAR -> "Receive"
             Tab.SHARE_TRANSFER -> if (transferInProgress) "Transferring" else "Transfer"
             else -> if (activeApp == ActiveApp.TSHARE) "TShare" else "TChat"
+        }
+
+        if (tab == Tab.CHAT && activeThread?.isOnline == true && !activeThread?.joinCode.isNullOrBlank()) {
+            tvHeaderSubtitle.visibility = View.VISIBLE
+            tvHeaderSubtitle.text = "Code: ${activeThread?.joinCode} (Tap to copy)"
+        } else {
+            tvHeaderSubtitle.visibility = View.GONE
         }
 
         val purple = ContextCompat.getColor(this, R.color.tchat_purple)
@@ -1456,7 +1571,350 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ==================== TCHAT CHATS & UNIFIED TEMP CHAT ====================
+    // ==================== TCHAT CHATS & ONLINE CHANNELS ====================
+
+    private fun generateJoinCode(length: Int = 6): String {
+        val sb = StringBuilder(length)
+        repeat(length) {
+            sb.append(CODE_ALPHABET[(Math.random() * CODE_ALPHABET.length).toInt()])
+        }
+        return sb.toString()
+    }
+
+    private fun restoreFirebaseSession() {
+        val current = firebaseAuth.currentUser
+        if (current != null) {
+            googleSignedIn = true
+            syncUserProfileAndroid(current) { syncedName ->
+                username = syncedName
+                updateUserDisplay()
+                saveProfilePrefs()
+                startJoinedChannelsListener(current.uid)
+            }
+        } else {
+            googleSignedIn = false
+            onlineThreads.clear()
+        }
+    }
+
+    private fun ensureGoogleSignedInAndroid(onReady: () -> Unit) {
+        val user = firebaseAuth.currentUser
+        if (user != null) {
+            onReady()
+            return
+        }
+        pendingOnlineAction = onReady
+        googleSignInLauncher.launch(googleSignInClient.signInIntent)
+    }
+
+    private fun signOutGoogleAndReset() {
+        joinedChannelsRegistration?.remove()
+        joinedChannelsRegistration = null
+        activeChannelMessagesRegistration?.remove()
+        activeChannelMessagesRegistration = null
+        onlineThreads.clear()
+        try { firebaseAuth.signOut() } catch (_: Exception) {}
+        try { googleSignInClient.signOut() } catch (_: Exception) {}
+        googleSignedIn = false
+        username = "User"
+        saveProfilePrefs()
+        updateUserDisplay()
+        renderChatsList()
+        if (activeThread?.isOnline == true) {
+            activeThread = null
+            if (currentTab == Tab.CHAT) switchTab(Tab.HOME)
+        }
+    }
+
+    private fun syncUserProfileAndroid(user: FirebaseUser, onDone: (String) -> Unit) {
+        val preferred = user.displayName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: user.email?.substringBefore('@')?.takeIf { it.isNotEmpty() }
+            ?: username.takeIf { it.isNotBlank() && it != "User" }
+            ?: "User"
+        val cleanName = preferred.take(60)
+        val email = (user.email ?: "${user.uid}@users.local").take(120)
+        val photo = user.photoUrl?.toString()?.take(500)
+        val docRef = firestoreDb.collection("users").document(user.uid)
+
+        docRef.get().addOnSuccessListener { snap ->
+            if (!snap.exists()) {
+                val payload = hashMapOf<String, Any>(
+                    "uid" to user.uid,
+                    "displayName" to cleanName,
+                    "email" to email,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (!photo.isNullOrBlank()) {
+                    payload["photoUrl"] = photo
+                }
+                docRef.set(payload)
+                    .addOnSuccessListener { onDone(cleanName) }
+                    .addOnFailureListener { onDone(cleanName) }
+            } else {
+                val existingName = snap.getString("displayName")?.takeIf { it.isNotBlank() } ?: cleanName
+                val updates = hashMapOf<String, Any>(
+                    "displayName" to existingName.take(60),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (!photo.isNullOrBlank()) {
+                    updates["photoUrl"] = photo
+                }
+                docRef.update(updates)
+                    .addOnSuccessListener { onDone(existingName) }
+                    .addOnFailureListener { onDone(existingName) }
+            }
+        }.addOnFailureListener {
+            onDone(cleanName)
+        }
+    }
+
+    private fun updateDisplayNameInFirestore(uid: String, cleanName: String) {
+        firestoreDb.collection("users").document(uid)
+            .update(
+                mapOf(
+                    "displayName" to cleanName.take(60),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+    }
+
+    private fun startJoinedChannelsListener(uid: String) {
+        joinedChannelsRegistration?.remove()
+        joinedChannelsRegistration = firestoreDb
+            .collection("users").document(uid)
+            .collection("joinedChannels")
+            .orderBy("joinedAt", Query.Direction.DESCENDING)
+            .limit(50)
+            .addSnapshotListener { snap, err ->
+                if (err != null || snap == null) return@addSnapshotListener
+                val updated = snap.documents.mapNotNull { doc ->
+                    val cid = doc.getString("channelId") ?: return@mapNotNull null
+                    val existing = onlineThreads.find { it.channelId == cid }
+                    ChatThread(
+                        id = "online_$cid",
+                        title = doc.getString("name") ?: "Online Channel",
+                        mode = "Online",
+                        endpoint = "Code: ${doc.getString("joinCode") ?: ""}",
+                        isOnline = true,
+                        channelId = cid,
+                        joinCode = doc.getString("joinCode"),
+                        ownerId = doc.getString("ownerId"),
+                        messages = existing?.messages ?: mutableListOf()
+                    )
+                }
+                onlineThreads.clear()
+                onlineThreads.addAll(updated)
+                renderChatsList()
+            }
+    }
+
+    private fun createOnlineChannelAndroid(rawName: String) {
+        ensureGoogleSignedInAndroid {
+            val user = firebaseAuth.currentUser ?: return@ensureGoogleSignedInAndroid
+            val cleanName = rawName.trim().take(60)
+            if (cleanName.isEmpty()) return@ensureGoogleSignedInAndroid
+
+            val channelId = "ch_${System.currentTimeMillis()}_${generateJoinCode(4)}"
+            val joinCode = generateJoinCode(6)
+            val cleanUser = (if (username.isNotBlank()) username else user.displayName ?: "User").take(60)
+
+            val channelData = hashMapOf<String, Any>(
+                "name" to cleanName,
+                "joinCode" to joinCode,
+                "ownerId" to user.uid,
+                "ownerName" to cleanUser,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val codeData = hashMapOf<String, Any>(
+                "channelId" to channelId,
+                "name" to cleanName,
+                "ownerId" to user.uid,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            val memberData = hashMapOf<String, Any>(
+                "uid" to user.uid,
+                "displayName" to cleanUser,
+                "role" to "owner",
+                "joinCode" to joinCode,
+                "joinedAt" to FieldValue.serverTimestamp()
+            )
+            val joinedData = hashMapOf<String, Any>(
+                "channelId" to channelId,
+                "name" to cleanName,
+                "joinCode" to joinCode,
+                "ownerId" to user.uid,
+                "joinedAt" to FieldValue.serverTimestamp()
+            )
+
+            firestoreDb.runBatch { batch ->
+                batch.set(firestoreDb.collection("channels").document(channelId), channelData)
+                batch.set(firestoreDb.collection("channelCodes").document(joinCode), codeData)
+                batch.set(
+                    firestoreDb.collection("channels").document(channelId)
+                        .collection("members").document(user.uid),
+                    memberData
+                )
+                batch.set(
+                    firestoreDb.collection("users").document(user.uid)
+                        .collection("joinedChannels").document(channelId),
+                    joinedData
+                )
+            }.addOnSuccessListener {
+                etOnlineChannelName.setText("")
+                val created = ChatThread(
+                    id = "online_$channelId",
+                    title = cleanName,
+                    mode = "Online",
+                    endpoint = "Code: $joinCode",
+                    isOnline = true,
+                    channelId = channelId,
+                    joinCode = joinCode,
+                    ownerId = user.uid
+                )
+                if (onlineThreads.none { it.channelId == channelId }) {
+                    onlineThreads.add(0, created)
+                }
+                renderChatsList()
+                openThread(created)
+                showBanner("Channel Created", "$cleanName • Share code: $joinCode")
+            }.addOnFailureListener { e ->
+                showBanner("Channel Error", e.message ?: "Failed to create online channel")
+            }
+        }
+    }
+
+    private fun joinOnlineChannelByCodeAndroid(rawCode: String) {
+        val code = rawCode.trim().uppercase(Locale.US).replace(Regex("[^A-Z0-9]"), "")
+        if (code.length < 6 || code.length > 12) {
+            showBanner("Join Channel", "Enter a valid 6-character joining code")
+            return
+        }
+        ensureGoogleSignedInAndroid {
+            val user = firebaseAuth.currentUser ?: return@ensureGoogleSignedInAndroid
+            val cleanUser = (if (username.isNotBlank()) username else user.displayName ?: "User").take(60)
+            firestoreDb.collection("channelCodes").document(code).get()
+                .addOnSuccessListener { codeSnap ->
+                    if (!codeSnap.exists()) {
+                        showBanner("Join Channel", "No channel found with code $code")
+                        return@addOnSuccessListener
+                    }
+                    val channelId = codeSnap.getString("channelId") ?: return@addOnSuccessListener
+                    val name = codeSnap.getString("name") ?: "Online Channel"
+                    val ownerId = codeSnap.getString("ownerId") ?: ""
+
+                    val memberRef = firestoreDb.collection("channels").document(channelId)
+                        .collection("members").document(user.uid)
+                    val joinedRef = firestoreDb.collection("users").document(user.uid)
+                        .collection("joinedChannels").document(channelId)
+
+                    memberRef.get().addOnCompleteListener { mTask ->
+                        val memberExists = mTask.isSuccessful && mTask.result?.exists() == true
+                        joinedRef.get().addOnCompleteListener { jTask ->
+                            val joinedExists = jTask.isSuccessful && jTask.result?.exists() == true
+                            val existingOrNew = onlineThreads.find { it.channelId == channelId } ?: ChatThread(
+                                id = "online_$channelId",
+                                title = name,
+                                mode = "Online",
+                                endpoint = "Code: $code",
+                                isOnline = true,
+                                channelId = channelId,
+                                joinCode = code,
+                                ownerId = ownerId
+                            )
+                            if (memberExists && joinedExists) {
+                                etOnlineJoinCode.setText("")
+                                if (onlineThreads.none { it.channelId == channelId }) {
+                                    onlineThreads.add(0, existingOrNew)
+                                }
+                                renderChatsList()
+                                openThread(existingOrNew)
+                                showBanner("Joined Channel", "Connected to $name")
+                                return@addOnCompleteListener
+                            }
+
+                            firestoreDb.runBatch { batch ->
+                                if (!memberExists) {
+                                    batch.set(
+                                        memberRef,
+                                        hashMapOf(
+                                            "uid" to user.uid,
+                                            "displayName" to cleanUser,
+                                            "role" to if (ownerId == user.uid) "owner" else "member",
+                                            "joinCode" to code,
+                                            "joinedAt" to FieldValue.serverTimestamp()
+                                        )
+                                    )
+                                }
+                                if (!joinedExists) {
+                                    batch.set(
+                                        joinedRef,
+                                        hashMapOf(
+                                            "channelId" to channelId,
+                                            "name" to name,
+                                            "joinCode" to code,
+                                            "ownerId" to ownerId,
+                                            "joinedAt" to FieldValue.serverTimestamp()
+                                        )
+                                    )
+                                }
+                            }.addOnSuccessListener {
+                                etOnlineJoinCode.setText("")
+                                if (onlineThreads.none { it.channelId == channelId }) {
+                                    onlineThreads.add(0, existingOrNew)
+                                }
+                                renderChatsList()
+                                openThread(existingOrNew)
+                                showBanner("Joined Channel", "Connected to $name")
+                            }.addOnFailureListener { e ->
+                                showBanner("Join Error", e.message ?: "Failed to join channel")
+                            }
+                        }
+                    }
+                }
+                .addOnFailureListener { e ->
+                    showBanner("Join Error", e.message ?: "Could not look up code $code")
+                }
+        }
+    }
+
+    private fun startOnlineMessagesListener(thread: ChatThread) {
+        activeChannelMessagesRegistration?.remove()
+        activeChannelMessagesRegistration = null
+        val channelId = thread.channelId ?: return
+        val currentUid = firebaseAuth.currentUser?.uid ?: return
+        activeChannelMessagesRegistration = firestoreDb
+            .collection("channels").document(channelId)
+            .collection("messages")
+            .orderBy("createdAt", Query.Direction.ASCENDING)
+            .limit(100)
+            .addSnapshotListener { snap, err ->
+                if (err != null || snap == null) return@addSnapshotListener
+                val msgs = snap.documents.map { d ->
+                    val ts = d.getTimestamp("createdAt")
+                    val timeLabel = if (ts != null) timeFormat.format(ts.toDate()) else currentTime()
+                    val senderId = d.getString("senderId") ?: ""
+                    ChatMessage(
+                        id = d.id,
+                        sender = d.getString("senderName") ?: "User",
+                        text = d.getString("text") ?: "",
+                        timestamp = timeLabel,
+                        isOwn = senderId == currentUid,
+                        replyPreview = d.getString("replyPreview")
+                    )
+                }
+                thread.messages.clear()
+                thread.messages.addAll(msgs)
+                if (activeThread?.id == thread.id && currentTab == Tab.CHAT) {
+                    messageAdapter.notifyDataSetChanged()
+                    if (thread.messages.isNotEmpty()) {
+                        rvMessages.scrollToPosition(thread.messages.size - 1)
+                    }
+                }
+                renderChatsList()
+            }
+    }
 
     private fun openThread(thread: ChatThread) {
         activeApp = ActiveApp.TCHAT
@@ -1472,6 +1930,12 @@ class MainActivity : AppCompatActivity() {
         if (thread.messages.isNotEmpty()) {
             rvMessages.scrollToPosition(thread.messages.size - 1)
         }
+        if (thread.isOnline) {
+            startOnlineMessagesListener(thread)
+        } else {
+            activeChannelMessagesRegistration?.remove()
+            activeChannelMessagesRegistration = null
+        }
         switchTab(Tab.CHAT)
     }
 
@@ -1486,9 +1950,10 @@ class MainActivity : AppCompatActivity() {
         val mutedText = ContextCompat.getColor(this, R.color.tchat_text_muted)
         val blueColor = ContextCompat.getColor(this, R.color.tchat_blue)
 
-        if (threads.isEmpty()) {
+        val combinedThreads = onlineThreads + threads
+        if (combinedThreads.isEmpty()) {
             val emptyTv = TextView(this).apply {
-                text = "No chats yet.\nTap + to create a Space or connect in Connections."
+                text = "No chats yet.\nTap + to create an Online Channel or connect in Connections."
                 setTextColor(mutedText)
                 textSize = 14f
                 gravity = Gravity.CENTER
@@ -1498,7 +1963,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        for (thread in threads) {
+        for (thread in combinedThreads) {
             val card = CardView(this).apply {
                 radius = dp(16).toFloat()
                 cardElevation = dp(2).toFloat()
@@ -1536,7 +2001,11 @@ class MainActivity : AppCompatActivity() {
             }
 
             val tvMode = TextView(this).apply {
-                text = if (thread.isTemp) "Temp • ${thread.mode}" else thread.mode
+                text = when {
+                    thread.isOnline && !thread.joinCode.isNullOrBlank() -> "Online • ${thread.joinCode}"
+                    thread.isTemp -> "Temp • ${thread.mode}"
+                    else -> thread.mode
+                }
                 setTextColor(blueColor)
                 textSize = 12f
             }
@@ -1546,7 +2015,11 @@ class MainActivity : AppCompatActivity() {
 
             val lastMsg = thread.messages.lastOrNull()
             val tvPreview = TextView(this).apply {
-                text = if (lastMsg != null) "${lastMsg.sender}: ${lastMsg.text}" else "Connected (${thread.mode})"
+                text = when {
+                    lastMsg != null -> "${lastMsg.sender}: ${lastMsg.text}"
+                    thread.isOnline && !thread.joinCode.isNullOrBlank() -> "Join Code: ${thread.joinCode} • Tap to chat"
+                    else -> "Connected (${thread.mode})"
+                }
                 setTextColor(secondaryText)
                 textSize = 13f
                 maxLines = 1
@@ -1581,29 +2054,71 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmDeleteThread(thread: ChatThread) {
+        val actionWord = if (thread.isOnline) "Leave / Delete" else "Delete"
         AlertDialog.Builder(this)
-            .setTitle("Delete Chat")
-            .setMessage("Delete conversation with \"${thread.title}\"?")
-            .setPositiveButton("Delete") { _, _ ->
-                threads.removeAll { it.id == thread.id }
-                if (activeThread?.id == thread.id) {
-                    activeThread = null
+            .setTitle("$actionWord Chat")
+            .setMessage("Remove \"${thread.title}\"?")
+            .setPositiveButton(actionWord) { _, _ ->
+                if (thread.isOnline && thread.channelId != null) {
+                    val user = firebaseAuth.currentUser
+                    val cid = thread.channelId
+                    if (user != null) {
+                        firestoreDb.collection("users").document(user.uid)
+                            .collection("joinedChannels").document(cid).delete()
+                        firestoreDb.collection("channels").document(cid)
+                            .collection("members").document(user.uid).delete()
+                        if (thread.ownerId == user.uid && !thread.joinCode.isNullOrBlank()) {
+                            firestoreDb.collection("channelCodes").document(thread.joinCode).delete()
+                            firestoreDb.collection("channels").document(cid).delete()
+                        }
+                    }
+                    onlineThreads.removeAll { it.id == thread.id }
+                    if (activeThread?.id == thread.id) {
+                        activeThread = null
+                        activeChannelMessagesRegistration?.remove()
+                        activeChannelMessagesRegistration = null
+                    }
+                    renderChatsList()
+                    showBanner("Online Channel", "Removed ${thread.title}")
+                } else {
+                    threads.removeAll { it.id == thread.id }
+                    if (activeThread?.id == thread.id) {
+                        activeThread = null
+                    }
+                    renderChatsList()
+                    showBanner("TChat", "Deleted ${thread.title}")
                 }
-                renderChatsList()
-                showBanner("TChat", "Deleted ${thread.title}")
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
     private fun showCreateChatDialog() {
-        val input = EditText(this).apply {
-            hint = "Space or contact name (e.g. #team)"
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
         }
+        val input = EditText(this).apply {
+            hint = "Channel or Space name (e.g. Squad Chat)"
+        }
+        val joinHint = TextView(this).apply {
+            text = "Choose 'Create Online Channel' to generate a sharing code, or 'Local Space' for offline mesh."
+            textSize = 12f
+            setPadding(0, dp(8), 0, 0)
+        }
+        container.addView(input)
+        container.addView(joinHint)
+
         AlertDialog.Builder(this)
-            .setTitle("New Chat or Space")
-            .setView(input)
-            .setPositiveButton("Create") { _, _ ->
+            .setTitle("New Channel or Space")
+            .setView(container)
+            .setPositiveButton("Create Online Channel") { _, _ ->
+                val raw = input.text.toString().trim()
+                if (raw.isNotEmpty()) {
+                    createOnlineChannelAndroid(raw)
+                }
+            }
+            .setNeutralButton("Local Space") { _, _ ->
                 val raw = input.text.toString().trim()
                 if (raw.isNotEmpty()) {
                     val created = ChatThread(
@@ -1622,8 +2137,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sendMessageText(text: String) {
-        val thread = activeThread ?: threads.firstOrNull() ?: return
+        val thread = activeThread ?: (onlineThreads + threads).firstOrNull() ?: return
         val replyStr = replyingTo?.let { "${it.sender}: ${it.text}" }
+
+        if (thread.isOnline && thread.channelId != null) {
+            val user = firebaseAuth.currentUser
+            if (user == null) {
+                showBanner("Online Channel", "Sign in with Google to send messages")
+                return
+            }
+            val cleanText = text.trim().take(2000)
+            if (cleanText.isEmpty()) return
+            val senderName = (if (username.isNotBlank()) username else user.displayName ?: "User").take(60)
+            val payload = hashMapOf<String, Any>(
+                "senderId" to user.uid,
+                "senderName" to senderName,
+                "text" to cleanText,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            if (!replyStr.isNullOrBlank()) {
+                payload["replyPreview"] = replyStr.take(240)
+            }
+            replyingTo = null
+            layoutReplyPreview.visibility = View.GONE
+            firestoreDb.collection("channels").document(thread.channelId)
+                .collection("messages")
+                .add(payload)
+                .addOnFailureListener { e ->
+                    showBanner("Send Error", e.message ?: "Could not send message")
+                }
+            return
+        }
+
         val msg = ChatMessage(
             id = "m_${System.currentTimeMillis()}",
             sender = username,
@@ -3930,6 +4475,9 @@ class MainActivity : AppCompatActivity() {
         tvUsername.text = username
         tvDrawerUser.text = "Logged in as: $username"
         etShareDeviceName.setText(username)
+        val signedInNow = firebaseAuth.currentUser != null || googleSignedIn
+        btnGoogleSignIn.text = if (signedInNow) "Signed In: $username (Sign Out)" else "Sign In with Google"
+        btnConnGoogleStatus.text = if (signedInNow) username else "Google Sign-In"
     }
 
     private fun saveProfilePrefs() {
@@ -3993,6 +4541,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        joinedChannelsRegistration?.remove()
+        activeChannelMessagesRegistration?.remove()
         stopRadarAnimation()
         if (btDiscoveryReceiverRegistered) {
             try { unregisterReceiver(btDiscoveryReceiver) } catch (_: Exception) {}

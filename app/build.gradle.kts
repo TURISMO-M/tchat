@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -8,14 +9,27 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.turismo.tchat"
+        applicationId = "com.retatox.rtoolz"
         minSdk = 24
         targetSdk = 35
-        versionCode = 133
-        versionName = "1.33.0"
+        versionCode = 134
+        versionName = "1.34.0"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("tchat-debug.p12")
+            storeType = "PKCS12"
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -44,4 +58,9 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.zxing:core:3.5.3")
+
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 }

@@ -1,0 +1,231 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidJoinCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isChannelMember(channelId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/channels/$(channelId)/members/$(request.auth.uid));
+    }
+
+    function isChannelOwner(channelId) {
+      return isVerifiedUser() &&
+        get(/databases/$(database)/documents/channels/$(channelId)).data.ownerId == request.auth.uid;
+    }
+
+    // Validation helpers
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJoinedChannel(data, expectedChannelId) {
+      return data.keys().hasAll(['channelId', 'name', 'joinCode', 'ownerId', 'joinedAt']) &&
+        data.keys().hasOnly(['channelId', 'name', 'joinCode', 'ownerId', 'joinedAt']) &&
+        data.channelId is string && data.channelId == expectedChannelId && isValidId(data.channelId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        isValidJoinCode(data.joinCode) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidChannel(data) {
+      return data.keys().hasAll(['name', 'joinCode', 'ownerId', 'ownerName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'joinCode', 'ownerId', 'ownerName', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        isValidJoinCode(data.joinCode) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChannelCode(data) {
+      return data.keys().hasAll(['channelId', 'name', 'ownerId', 'createdAt']) &&
+        data.keys().hasOnly(['channelId', 'name', 'ownerId', 'createdAt']) &&
+        data.channelId is string && isValidId(data.channelId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChannelMember(data, memberUid) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'joinCode', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'joinCode', 'joinedAt']) &&
+        data.uid is string && data.uid == memberUid && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        (data.role == 'owner' || data.role == 'member') &&
+        isValidJoinCode(data.joinCode) &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidChannelMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['senderId', 'senderName', 'text', 'replyPreview', 'createdAt']) &&
+        data.senderId is string && isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 2000 &&
+        (!('replyPreview' in data) || (data.replyPreview is string && data.replyPreview.size() <= 240)) &&
+        data.createdAt is timestamp;
+    }
+
+    // 1. Private User Profile & User-Scoped Channel Index
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      match /joinedChannels/{channelId} {
+        allow get: if isValidId(userId) && isValidId(channelId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(channelId) && isOwner(userId) &&
+          isValidJoinedChannel(incoming(), channelId) &&
+          incoming().joinedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/channels/$(channelId)/members/$(userId));
+        allow update: if isValidId(userId) && isValidId(channelId) && isOwner(userId) &&
+          isValidJoinedChannel(incoming(), channelId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name']) &&
+          incoming().channelId == existing().channelId &&
+          incoming().joinCode == existing().joinCode &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().joinedAt == existing().joinedAt;
+        allow delete: if isValidId(userId) && isValidId(channelId) && isOwner(userId);
+      }
+    }
+
+    // 2. Direct Join Code Lookup (No collection listing permitted)
+    match /channelCodes/{joinCode} {
+      allow get: if isValidJoinCode(joinCode) && isVerifiedUser();
+      allow list: if false;
+      allow create: if isValidJoinCode(joinCode) && isVerifiedUser() &&
+        isValidChannelCode(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        getAfter(/databases/$(database)/documents/channels/$(incoming().channelId)).data.ownerId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/channels/$(incoming().channelId)).data.joinCode == joinCode;
+      allow update: if isValidJoinCode(joinCode) && isVerifiedUser() &&
+        isValidChannelCode(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name']) &&
+        incoming().channelId == existing().channelId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidJoinCode(joinCode) && isVerifiedUser() &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    // 3. Online Channels, Members & Messages
+    match /channels/{channelId} {
+      allow get: if isValidId(channelId) && (isChannelMember(channelId) || (isVerifiedUser() && existing().ownerId == request.auth.uid));
+      allow list: if isVerifiedUser() && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(channelId) && isVerifiedUser() &&
+        isValidChannel(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(channelId) && isVerifiedUser() &&
+        isValidChannel(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().joinCode == existing().joinCode &&
+        incoming().ownerName == existing().ownerName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(channelId) && isVerifiedUser() &&
+        existing().ownerId == request.auth.uid;
+
+      match /members/{memberUid} {
+        allow get: if isValidId(channelId) && isValidId(memberUid) && isChannelMember(channelId);
+        allow list: if isValidId(channelId) && isChannelMember(channelId);
+        allow create: if isValidId(channelId) && isValidId(memberUid) && isOwner(memberUid) &&
+          isValidChannelMember(incoming(), memberUid) &&
+          incoming().joinedAt == request.time &&
+          (
+            (
+              incoming().role == 'owner' &&
+              getAfter(/databases/$(database)/documents/channels/$(channelId)).data.ownerId == request.auth.uid
+            ) ||
+            (
+              incoming().role == 'member' &&
+              existsAfter(/databases/$(database)/documents/channelCodes/$(incoming().joinCode)) &&
+              getAfter(/databases/$(database)/documents/channelCodes/$(incoming().joinCode)).data.channelId == channelId
+            )
+          );
+        allow update: if isValidId(channelId) && isValidId(memberUid) && isOwner(memberUid) &&
+          isValidChannelMember(incoming(), memberUid) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName']) &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().joinCode == existing().joinCode &&
+          incoming().joinedAt == existing().joinedAt;
+        allow delete: if isValidId(channelId) && isValidId(memberUid) &&
+          (isOwner(memberUid) || isChannelOwner(channelId));
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(channelId) && isValidId(messageId) && isChannelMember(channelId);
+        allow list: if isValidId(channelId) && isChannelMember(channelId);
+        allow create: if isValidId(channelId) && isValidId(messageId) &&
+          isChannelMember(channelId) &&
+          isValidChannelMessage(incoming()) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(channelId) && isValidId(messageId) &&
+          isChannelMember(channelId) &&
+          (existing().senderId == request.auth.uid || isChannelOwner(channelId));
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "55611421811",
+    "project_id": "r-toolz",
+    "storage_bucket": "r-toolz.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:55611421811:android:1f25f7c178afc2c4ce2606",
+        "android_client_info": {
+          "package_name": "com.retatox.rtoolz"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDMML6LzKZLcJ8to90YP7VZmjUFVbOkWHw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

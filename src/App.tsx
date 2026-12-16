@@ -6,11 +6,14 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Copy,
   Download,
   Folder,
   FolderOpen,
+  Globe,
   HardDrive,
   Info,
+  LogIn,
   Menu,
   MessageSquare,
   Monitor,
@@ -34,6 +37,22 @@ import {
   Image as ImageIcon,
   FileText,
 } from 'lucide-react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import {
+  auth,
+  signInWithGoogleAccount,
+  signOutFirebase,
+} from './firebase';
+import {
+  createOnlineChannel,
+  joinOnlineChannelByCode,
+  leaveOrDeleteOnlineChannel,
+  sendChannelMessage,
+  subscribeChannelMessages,
+  subscribeJoinedChannels,
+  syncUserProfileToFirestore,
+  updateFirestoreDisplayName,
+} from './services/onlineChannels';
 import {
   BannerNotification,
   BrowserCategory,
@@ -132,13 +151,24 @@ export default function App() {
   const [usernameDraft, setUsernameDraft] = useState(username);
   const [shareDeviceNameDraft, setShareDeviceNameDraft] = useState(username);
 
-  // Chats & messages state
+  // Firebase Auth & Online Channels state
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [onlineChannels, setOnlineChannels] = useState<ChatThread[]>([]);
+  const [activeOnlineMessages, setActiveOnlineMessages] = useState<ChatMessage[]>([]);
+  const [onlineCreateName, setOnlineCreateName] = useState('');
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [onlineBusy, setOnlineBusy] = useState(false);
+
+  // Chats & messages state (local / offline threads)
   const [threads, setThreads] = useState<ChatThread[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEYS.threads);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) {
+          return parsed.filter((t: ChatThread) => !t.isOnline);
+        }
       }
     } catch {
       // Fallback to defaults
@@ -241,9 +271,22 @@ export default function App() {
   const menuSwipeStartY = useRef<number | null>(null);
   const menuSwipeTriggered = useRef(false);
 
+  const allThreads = useMemo(
+    () => [...onlineChannels, ...threads],
+    [onlineChannels, threads]
+  );
+
   const activeThread = useMemo(
-    () => threads.find((t) => t.id === activeThreadId) || threads[0],
-    [threads, activeThreadId]
+    () => allThreads.find((t) => t.id === activeThreadId) || allThreads[0],
+    [allThreads, activeThreadId]
+  );
+
+  const displayedMessages = useMemo(
+    () =>
+      activeThread?.isOnline
+        ? activeOnlineMessages
+        : activeThread?.messages ?? [],
+    [activeThread, activeOnlineMessages]
   );
 
   const isDarkTheme =
@@ -255,6 +298,63 @@ export default function App() {
     media.addEventListener('change', onChange);
     return () => media.removeEventListener('change', onChange);
   }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      if (user) {
+        setIsGoogleSignedIn(true);
+        localStorage.setItem(STORAGE_KEYS.signedIn, 'true');
+        try {
+          const syncedName = await syncUserProfileToFirestore(user);
+          setUsername(syncedName);
+          setUsernameDraft(syncedName);
+          setShareDeviceNameDraft(syncedName);
+          localStorage.setItem(STORAGE_KEYS.username, syncedName);
+        } catch (err) {
+          console.error('Failed to sync profile:', err);
+        }
+      } else {
+        setIsGoogleSignedIn(false);
+        setOnlineChannels([]);
+        setActiveOnlineMessages([]);
+        localStorage.setItem(STORAGE_KEYS.signedIn, 'false');
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser) {
+      setOnlineChannels([]);
+      return;
+    }
+    const unsub = subscribeJoinedChannels(firebaseUser.uid, (channels) => {
+      setOnlineChannels(channels);
+    });
+    return () => unsub();
+  }, [authReady, firebaseUser]);
+
+  useEffect(() => {
+    if (
+      !authReady ||
+      !firebaseUser ||
+      !activeThread?.isOnline ||
+      !activeThread.channelId
+    ) {
+      setActiveOnlineMessages([]);
+      return;
+    }
+    const unsub = subscribeChannelMessages(
+      activeThread.channelId,
+      firebaseUser.uid,
+      (msgs) => {
+        setActiveOnlineMessages(msgs);
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser, activeThread?.isOnline, activeThread?.channelId]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.theme, themeMode);
@@ -283,7 +383,7 @@ export default function App() {
     if (activeTab === 'chat') {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [activeTab, activeThread?.messages.length]);
+  }, [activeTab, displayedMessages.length]);
 
   useEffect(() => {
     const t1 = window.setTimeout(() => setSplashFading(true), 1250);
@@ -469,9 +569,30 @@ export default function App() {
     }, 0);
   };
 
-  const handleConfirmDeleteThread = () => {
+  const handleConfirmDeleteThread = async () => {
     if (!deleteConfirmThread) return;
     const removed = deleteConfirmThread;
+    setDeleteConfirmThread(null);
+    if (removed.isOnline && firebaseUser) {
+      try {
+        await leaveOrDeleteOnlineChannel(firebaseUser, removed);
+        setOnlineChannels((prev) => prev.filter((c) => c.id !== removed.id));
+        if (activeThreadId === removed.id) {
+          setActiveThreadId('');
+          if (activeTab === 'chat') {
+            setActiveTab('home');
+          }
+        }
+        showBanner('Online Channel', `Removed ${removed.title}`);
+      } catch (error) {
+        showBanner(
+          'Error',
+          error instanceof Error ? error.message : 'Failed to leave channel'
+        );
+      }
+      return;
+    }
+
     setThreads((prev) => prev.filter((t) => t.id !== removed.id));
     if (activeThreadId === removed.id) {
       setActiveThreadId('');
@@ -479,14 +600,133 @@ export default function App() {
         setActiveTab('home');
       }
     }
-    setDeleteConfirmThread(null);
     showBanner('TChat', `Deleted ${removed.title}`);
   };
 
-  const handleSendMessage = () => {
+  const ensureGoogleAuth = async (): Promise<User | null> => {
+    if (firebaseUser) return firebaseUser;
+    try {
+      const cred = await signInWithGoogleAccount();
+      showBanner(
+        'Google Sign-In',
+        `Signed in as ${cred.user.displayName || cred.user.email || 'User'}`
+      );
+      return cred.user;
+    } catch (error) {
+      showBanner(
+        'Google Sign-In Required',
+        error instanceof Error
+          ? error.message
+          : 'Sign in with Google to use Online Channels'
+      );
+      return null;
+    }
+  };
+
+  const handleCreateOnlineChannel = async (rawName: string) => {
+    const clean = rawName.trim();
+    if (!clean) {
+      showBanner('Online Channel', 'Enter a channel name first');
+      return;
+    }
+    const user = await ensureGoogleAuth();
+    if (!user) return;
+    setOnlineBusy(true);
+    try {
+      const created = await createOnlineChannel(user, clean, username);
+      setOnlineChannels((prev) =>
+        prev.some((c) => c.id === created.id) ? prev : [created, ...prev]
+      );
+      setOnlineCreateName('');
+      setNewChatTitle('');
+      setNewChatModalOpen(false);
+      openThread(created.id);
+      showBanner(
+        'Channel Created',
+        `${created.title} • Share code: ${created.joinCode}`
+      );
+    } catch (error) {
+      showBanner(
+        'Channel Error',
+        error instanceof Error ? error.message : 'Could not create channel'
+      );
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const handleJoinOnlineByCode = async (rawCode: string) => {
+    const code = rawCode.trim().toUpperCase();
+    if (!code) {
+      showBanner('Join Channel', 'Enter a joining code first');
+      return;
+    }
+    const user = await ensureGoogleAuth();
+    if (!user) return;
+    setOnlineBusy(true);
+    try {
+      const joined = await joinOnlineChannelByCode(user, code, username);
+      setOnlineChannels((prev) =>
+        prev.some((c) => c.id === joined.id) ? prev : [joined, ...prev]
+      );
+      setJoinCodeInput('');
+      openThread(joined.id);
+      showBanner('Joined Channel', `Connected to ${joined.title}`);
+    } catch (error) {
+      showBanner(
+        'Join Failed',
+        error instanceof Error ? error.message : 'Could not join channel'
+      );
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const handleCopyJoinCode = (code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    showBanner('Join Code Copied', `Share code ${code} with friends`);
+  };
+
+  const handleSendMessage = async () => {
     const trimmed = messageInput.trim();
     if (!trimmed && !pendingAttachment) return;
     if (!activeThread) return;
+
+    if (activeThread.isOnline && activeThread.channelId) {
+      if (!firebaseUser) {
+        showBanner('Online Channel', 'Sign in with Google to send messages');
+        return;
+      }
+      const bodyText = pendingAttachment
+        ? trimmed
+          ? `${trimmed} [Attachment: ${pendingAttachment.name} (${pendingAttachment.sizeLabel})]`
+          : `[Attachment: ${pendingAttachment.name} (${pendingAttachment.sizeLabel})]`
+        : trimmed;
+      const replyStr = replyingTo
+        ? `${replyingTo.sender}: ${replyingTo.text}`
+        : undefined;
+      const channelId = activeThread.channelId;
+
+      setMessageInput('');
+      setReplyingTo(null);
+      setPendingAttachment(null);
+
+      try {
+        await sendChannelMessage(
+          channelId,
+          firebaseUser,
+          username,
+          bodyText,
+          replyStr
+        );
+      } catch (error) {
+        showBanner(
+          'Send Error',
+          error instanceof Error ? error.message : 'Failed to send message'
+        );
+      }
+      return;
+    }
 
     const newMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
@@ -557,6 +797,11 @@ export default function App() {
     e.preventDefault();
     const title = newChatTitle.trim();
     if (!title) return;
+
+    if (newChatMode === 'Online') {
+      void handleCreateOnlineChannel(title);
+      return;
+    }
 
     const formattedTitle =
       newChatMode === 'Space' && !title.startsWith('#') ? `#${title}` : title;
@@ -697,30 +942,51 @@ export default function App() {
     openUnifiedTempChat(ip, 'TCP IP', ip);
   };
 
-  const handleGoogleSignIn = () => {
-    if (isGoogleSignedIn) {
+  const handleGoogleSignIn = async () => {
+    if (firebaseUser || isGoogleSignedIn) {
+      try {
+        await signOutFirebase();
+      } catch {
+        // Fallback state reset
+      }
       setIsGoogleSignedIn(false);
       localStorage.setItem(STORAGE_KEYS.signedIn, 'false');
-      showBanner('Account', 'Disconnected Google account');
+      showBanner('Account', 'Signed out of Google account');
     } else {
-      const nextName = username === 'User' ? 'Turizmo User' : username;
-      setIsGoogleSignedIn(true);
-      setUsername(nextName);
-      setUsernameDraft(nextName);
-      setShareDeviceNameDraft(nextName);
-      localStorage.setItem(STORAGE_KEYS.signedIn, 'true');
-      localStorage.setItem(STORAGE_KEYS.username, nextName);
-      showBanner('Google Sign-In', `Signed in as ${nextName}`);
+      try {
+        const cred = await signInWithGoogleAccount();
+        const nextName =
+          cred.user.displayName || cred.user.email?.split('@')[0] || 'User';
+        setIsGoogleSignedIn(true);
+        setUsername(nextName);
+        setUsernameDraft(nextName);
+        setShareDeviceNameDraft(nextName);
+        localStorage.setItem(STORAGE_KEYS.signedIn, 'true');
+        localStorage.setItem(STORAGE_KEYS.username, nextName);
+        showBanner('Google Sign-In', `Signed in as ${nextName}`);
+      } catch (error) {
+        showBanner(
+          'Google Sign-In',
+          error instanceof Error ? error.message : 'Sign-in cancelled or failed'
+        );
+      }
     }
   };
 
-  const handleSaveUsername = () => {
+  const handleSaveUsername = async () => {
     const clean = usernameDraft.trim();
     if (!clean) return;
     setUsername(clean);
     setShareDeviceNameDraft(clean);
     setIsEditingUsername(false);
     localStorage.setItem(STORAGE_KEYS.username, clean);
+    if (firebaseUser) {
+      try {
+        await updateFirestoreDisplayName(firebaseUser, clean);
+      } catch {
+        // Ignore transient sync error
+      }
+    }
     showBanner('Profile', `Username updated to ${clean}`);
   };
 
@@ -730,7 +996,12 @@ export default function App() {
     showBanner('Account & Profile', 'Profile preferences saved');
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    try {
+      await signOutFirebase();
+    } catch {
+      // Ignore if not signed in
+    }
     setIsGoogleSignedIn(false);
     setUsername('User');
     setUsernameDraft('User');
@@ -1133,15 +1404,34 @@ export default function App() {
             {headerTitle}
           </span>
           {activeTab === 'chat' && activeThread && (
-            <span className="truncate text-[11px] opacity-75">
-              {activeThread.isTemp ? `Temp • ${activeThread.mode}` : activeThread.mode}
-              {activeThread.endpoint ? ` • ${activeThread.endpoint}` : ''}
-            </span>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="truncate text-[11px] opacity-75">
+                {activeThread.isOnline
+                  ? `Online Channel • Code: ${activeThread.joinCode}`
+                  : activeThread.isTemp
+                    ? `Temp • ${activeThread.mode}`
+                    : activeThread.mode}
+                {!activeThread.isOnline && activeThread.endpoint
+                  ? ` • ${activeThread.endpoint}`
+                  : ''}
+              </span>
+              {activeThread.isOnline && activeThread.joinCode && (
+                <button
+                  type="button"
+                  onClick={() => handleCopyJoinCode(activeThread.joinCode!)}
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#8937E8]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#8937E8] hover:bg-[#8937E8]/30"
+                  title="Copy joining code"
+                >
+                  <Copy className="h-2.5 w-2.5" />
+                  Copy
+                </button>
+              )}
+            </div>
           )}
         </div>
 
-        {/* Header Mode Swap Icon (visible in chat view) */}
-        {activeTab === 'chat' && (
+        {/* Header Mode Swap Icon (visible in local chat view) */}
+        {activeTab === 'chat' && !activeThread?.isOnline && (
           <div className="relative">
             <button
               type="button"
@@ -1233,15 +1523,15 @@ export default function App() {
 
             <div className="flex-1 overflow-y-auto px-3 pb-24">
               <div className="mx-auto flex max-w-3xl flex-col gap-2.5">
-                {threads.length === 0 ? (
+                {allThreads.length === 0 ? (
                   <div
                     className="py-12 text-center text-sm"
                     style={{ color: 'var(--text-muted)' }}
                   >
-                    No chats yet. Tap + to create a Space or connect in Connections.
+                    No chats yet. Tap + to create an Online Channel or connect in Connections.
                   </div>
                 ) : (
-                  threads.map((thread) => {
+                  allThreads.map((thread) => {
                     const lastMsg = thread.messages[thread.messages.length - 1];
                     return (
                       <div
@@ -1258,7 +1548,9 @@ export default function App() {
                           className="flex min-w-0 flex-1 items-center text-left"
                         >
                           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#8A2BE2]/20 text-[#8A2BE2]">
-                            {thread.mode === 'Bluetooth' ? (
+                            {thread.isOnline ? (
+                              <Globe className="h-5 w-5" />
+                            ) : thread.mode === 'Bluetooth' ? (
                               <Bluetooth className="h-5 w-5" />
                             ) : thread.mode === 'Local Wi-Fi' ||
                               thread.mode === 'TCP IP' ? (
@@ -1285,13 +1577,19 @@ export default function App() {
                                 className="truncate text-xs"
                                 style={{ color: 'var(--text-secondary)' }}
                               >
-                                {lastMsg
-                                  ? `${lastMsg.sender}: ${lastMsg.text}`
-                                  : thread.mode}
+                                {thread.isOnline
+                                  ? `Join Code: ${thread.joinCode} • Tap to chat`
+                                  : lastMsg
+                                    ? `${lastMsg.sender}: ${lastMsg.text}`
+                                    : thread.mode}
                               </span>
                               <div className="flex shrink-0 items-center gap-1.5">
                                 <span className="rounded-md bg-[#4A90E2]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#4A90E2]">
-                                  {thread.isTemp ? `Temp • ${thread.mode}` : thread.mode}
+                                  {thread.isOnline
+                                    ? `Online • ${thread.joinCode}`
+                                    : thread.isTemp
+                                      ? `Temp • ${thread.mode}`
+                                      : thread.mode}
                                 </span>
                                 {thread.unreadCount > 0 && (
                                   <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#8A2BE2] px-1.5 text-[11px] font-bold text-white">
@@ -1307,7 +1605,7 @@ export default function App() {
                           type="button"
                           onClick={() => setDeleteConfirmThread(thread)}
                           aria-label={`Delete ${thread.title}`}
-                          title="Delete chat"
+                          title={thread.isOnline ? 'Leave / delete channel' : 'Delete chat'}
                           className="ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#8c83a6] transition hover:bg-red-500/15 hover:text-red-400"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -1322,8 +1620,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setNewChatModalOpen(true)}
-              aria-label="New Chat or Space"
-              title="New Chat or Space"
+              aria-label="New Chat or Online Channel"
+              title="New Chat or Online Channel"
               className="absolute bottom-20 right-5 z-10 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#8A2BE2] text-white shadow-lg transition hover:brightness-110 active:scale-95"
             >
               <Plus className="h-6 w-6" />
@@ -1335,6 +1633,72 @@ export default function App() {
         {activeTab === 'connections' && (
           <section className="h-full overflow-y-auto px-3 pt-2 pb-24">
             <div className="mx-auto flex max-w-3xl flex-col gap-3.5">
+              {/* ONLINE CHANNELS CARD (CLOUD + JOIN CODE) */}
+              <div
+                className="rounded-2xl p-4 shadow-md"
+                style={{
+                  backgroundColor: 'var(--surface-variant)',
+                  border: isDarkTheme ? 'none' : '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Globe className="h-5 w-5 text-[#8937E8]" />
+                    <span className="text-[16px] font-bold">
+                      Online Channels
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGoogleSignIn}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#4A90E2]/15 px-3 py-1 text-[11px] font-bold text-[#4A90E2] transition hover:brightness-110"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    {firebaseUser ? username : 'Google Sign-In'}
+                  </button>
+                </div>
+
+                <div className="mt-3 flex gap-2">
+                  <input
+                    type="text"
+                    value={onlineCreateName}
+                    onChange={(e) => setOnlineCreateName(e.target.value)}
+                    placeholder="New channel name"
+                    className="min-w-0 flex-1 rounded-xl border bg-transparent px-3 py-2 text-sm outline-none focus:border-[#8937E8]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                  <button
+                    type="button"
+                    disabled={onlineBusy}
+                    onClick={() => void handleCreateOnlineChannel(onlineCreateName)}
+                    className="shrink-0 rounded-full bg-[#8937E8] px-4 py-2 text-xs font-bold text-white shadow transition hover:brightness-110 disabled:opacity-50"
+                  >
+                    {onlineBusy ? 'Working...' : 'Create'}
+                  </button>
+                </div>
+
+                <div className="mt-2.5 flex gap-2">
+                  <input
+                    type="text"
+                    value={joinCodeInput}
+                    onChange={(e) =>
+                      setJoinCodeInput(e.target.value.toUpperCase())
+                    }
+                    placeholder="Enter joining code (e.g. A7K9P2)"
+                    maxLength={12}
+                    className="min-w-0 flex-1 rounded-xl border bg-transparent px-3 py-2 text-sm uppercase tracking-wider outline-none focus:border-[#8937E8]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                  <button
+                    type="button"
+                    disabled={onlineBusy}
+                    onClick={() => void handleJoinOnlineByCode(joinCodeInput)}
+                    className="shrink-0 rounded-full bg-[#4A90E2] px-4 py-2 text-xs font-bold text-white shadow transition hover:brightness-110 disabled:opacity-50"
+                  >
+                    Join Code
+                  </button>
+                </div>
+              </div>
               {/* 1. STATUS CARD */}
               <div
                 className="flex items-center justify-between rounded-2xl p-4 shadow-md"
@@ -1620,7 +1984,19 @@ export default function App() {
 
             <div className="flex-1 overflow-y-auto p-3">
               <div className="mx-auto flex max-w-3xl flex-col gap-2.5">
-                {activeThread.messages.map((msg) => (
+                {displayedMessages.length === 0 && activeThread.isOnline && (
+                  <div
+                    className="py-10 text-center text-xs"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    Channel ready! Share joining code{' '}
+                    <strong className="text-[#8937E8]">
+                      {activeThread.joinCode}
+                    </strong>{' '}
+                    so others can join and chat in real time.
+                  </div>
+                )}
+                {displayedMessages.map((msg) => (
                   <div
                     key={msg.id}
                     className={`group flex flex-col ${
@@ -3542,7 +3918,13 @@ export default function App() {
               </label>
               <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                 {(
-                  ['Space', 'Local Wi-Fi', 'Bluetooth', 'TCP IP'] as ConnectionMode[]
+                  [
+                    'Online',
+                    'Space',
+                    'Local Wi-Fi',
+                    'Bluetooth',
+                    'TCP IP',
+                  ] as ConnectionMode[]
                 ).map((mode) => (
                   <button
                     key={mode}

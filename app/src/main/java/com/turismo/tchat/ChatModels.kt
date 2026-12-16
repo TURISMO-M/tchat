@@ -16,5 +16,9 @@ data class ChatThread(
     var endpoint: String? = null,
     var peerUsername: String? = null,
     val isTemp: Boolean = false,
+    val isOnline: Boolean = false,
+    val channelId: String? = null,
+    val joinCode: String? = null,
+    val ownerId: String? = null,
     val messages: MutableList<ChatMessage> = mutableListOf()
 )

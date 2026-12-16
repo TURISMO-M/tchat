@@ -12,7 +12,12 @@ export type TabId =
 
 export type ThemeMode = 'system' | 'dark' | 'light';
 
-export type ConnectionMode = 'Space' | 'Local Wi-Fi' | 'Bluetooth' | 'TCP IP';
+export type ConnectionMode =
+  | 'Space'
+  | 'Online'
+  | 'Local Wi-Fi'
+  | 'Bluetooth'
+  | 'TCP IP';
 
 export type ShareTransportMode =
   | 'Local Network'
@@ -72,6 +77,7 @@ export interface ReplyReference {
 export interface ChatMessage {
   id: string;
   sender: string;
+  senderId?: string;
   text: string;
   timestamp: string;
   isOwn: boolean;
@@ -86,6 +92,10 @@ export interface ChatThread {
   endpoint?: string;
   peerUsername?: string;
   isTemp?: boolean;
+  isOnline?: boolean;
+  channelId?: string;
+  joinCode?: string;
+  ownerId?: string;
   unreadCount: number;
   messages: ChatMessage[];
 }

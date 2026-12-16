@@ -59,17 +59,38 @@
                     android:src="@drawable/ic_menu_hamburger"
                     app:tint="@color/tchat_on_primary_container" />
 
-                <!-- App Title -->
-                <TextView
-                    android:id="@+id/tvHeaderTitle"
+                <!-- App Title & Subtitle -->
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:text="TChat"
-                    android:textColor="@color/tchat_on_primary_container"
-                    android:textSize="20sp"
-                    android:textStyle="bold" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tvHeaderTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="TChat"
+                        android:textColor="@color/tchat_on_primary_container"
+                        android:textSize="19sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvHeaderSubtitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:ellipsize="end"
+                        android:focusable="true"
+                        android:maxLines="1"
+                        android:textColor="@color/tchat_purple"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
 
                 <!-- Header Mode Swap Icon -->
                 <ImageView
@@ -214,6 +235,123 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical">
+
+                        <!-- 0. ONLINE CHANNELS (CLOUD + JOIN CODE) -->
+                        <androidx.cardview.widget.CardView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="14dp"
+                            app:cardBackgroundColor="@color/tchat_surface_variant"
+                            app:cardCornerRadius="16dp"
+                            app:cardElevation="4dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:padding="16dp">
+
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:text="Online Channels"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textSize="16sp"
+                                        android:textStyle="bold" />
+
+                                    <Button
+                                        android:id="@+id/btnConnGoogleStatus"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="34dp"
+                                        android:background="@drawable/bg_pill_purple"
+                                        android:minHeight="0dp"
+                                        android:paddingHorizontal="12dp"
+                                        android:text="Google Sign-In"
+                                        android:textAllCaps="false"
+                                        android:textColor="#FFFFFF"
+                                        android:textSize="11sp"
+                                        android:textStyle="bold" />
+                                </LinearLayout>
+
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="12dp"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <EditText
+                                        android:id="@+id/etOnlineChannelName"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:backgroundTint="@color/tchat_border"
+                                        android:hint="New channel name"
+                                        android:inputType="textCapWords"
+                                        android:paddingBottom="10dp"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textColorHint="@color/tchat_text_muted"
+                                        android:textSize="14sp" />
+
+                                    <Button
+                                        android:id="@+id/btnCreateOnlineChannel"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="40dp"
+                                        android:layout_marginStart="8dp"
+                                        android:background="@drawable/bg_pill_purple"
+                                        android:minHeight="0dp"
+                                        android:paddingHorizontal="16dp"
+                                        android:text="Create"
+                                        android:textAllCaps="false"
+                                        android:textColor="#FFFFFF"
+                                        android:textSize="12sp"
+                                        android:textStyle="bold" />
+                                </LinearLayout>
+
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="10dp"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <EditText
+                                        android:id="@+id/etOnlineJoinCode"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:backgroundTint="@color/tchat_border"
+                                        android:hint="Joining code (e.g. A7K9P2)"
+                                        android:inputType="textCapCharacters"
+                                        android:maxLength="12"
+                                        android:paddingBottom="10dp"
+                                        android:textColor="@color/tchat_text_primary"
+                                        android:textColorHint="@color/tchat_text_muted"
+                                        android:textSize="14sp" />
+
+                                    <Button
+                                        android:id="@+id/btnJoinOnlineCode"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="40dp"
+                                        android:layout_marginStart="8dp"
+                                        android:background="@drawable/bg_pill_purple"
+                                        android:minHeight="0dp"
+                                        android:paddingHorizontal="16dp"
+                                        android:text="Join Code"
+                                        android:textAllCaps="false"
+                                        android:textColor="#FFFFFF"
+                                        android:textSize="12sp"
+                                        android:textStyle="bold" />
+                                </LinearLayout>
+                            </LinearLayout>
+                        </androidx.cardview.widget.CardView>
 
                         <!-- 1. STATUS CARD -->
                         <androidx.cardview.widget.CardView
