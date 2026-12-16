@@ -38,7 +38,12 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle assembleDebug --no-daemon --stacktrace || (
+            echo "Retrying Gradle build after transient failure..."
+            sleep 5
+            gradle assembleDebug --no-daemon --stacktrace
+          )
 
       - name: Upload TChat APK Artifact
         uses: actions/upload-artifact@v4
