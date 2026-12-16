@@ -70,6 +70,7 @@ import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -641,7 +642,18 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = !isNight
         }
 
-        val firebaseApp = FirebaseApp.initializeApp(this) ?: FirebaseApp.getInstance()
+        val firebaseApp = FirebaseApp.getApps(this).firstOrNull()
+            ?: FirebaseApp.initializeApp(this)
+            ?: FirebaseApp.initializeApp(
+                this,
+                FirebaseOptions.Builder()
+                    .setApplicationId("1:55611421811:android:1f25f7c178afc2c4ce2606")
+                    .setApiKey(getString(R.string.google_api_key))
+                    .setProjectId("r-toolz")
+                    .setStorageBucket("r-toolz.firebasestorage.app")
+                    .setGcmSenderId("55611421811")
+                    .build()
+            )
         firebaseAuth = FirebaseAuth.getInstance(firebaseApp)
         firestoreDb = FirebaseFirestore.getInstance(firebaseApp, FIRESTORE_DATABASE_ID)
         val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
